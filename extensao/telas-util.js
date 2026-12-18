@@ -328,7 +328,7 @@ export function resumoTeste(total, parcial, oab, uf) {
       'Confira se número e UF estão certos; se estiverem, pode adicionar.';
   }
   return `Encontrei ${plural(total, 'publicação', 'publicações')} nos últimos 30 dias` +
-    (parcial ? ' (a lista pode estar incompleta)' : '') + '. As mais recentes:';
+    (parcial ? ' (a lista pode estar incompleta)' : '') + (total === 1 ? ':' : '. As mais recentes:');
 }
 
 /** Três mais recentes, já formatadas para exibição. */
