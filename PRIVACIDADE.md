@@ -12,6 +12,8 @@ A extensão guarda no armazenamento local do seu navegador, neste computador:
 - os números de OAB e as UFs que você cadastrar;
 - os números dos processos que você acompanha e os apelidos que der a eles;
 - o histórico das publicações avisadas (dados de cabeçalho e um resumo de até 300 caracteres);
+- as publicações e os andamentos consultados na página Histórico, guardados como cópia local
+  para navegar sem repetir a consulta;
 - o token do seu bot de Telegram e o identificador do seu chat, se você usar o Telegram;
 - as suas preferências e o registro das últimas execuções.
 
@@ -46,6 +48,9 @@ chegam só como notificação do navegador.
 ## Sem rastreamento
 
 A extensão não usa analytics, cookies de rastreamento, anúncios nem código carregado de fora.
+
+O uso dos dados pela extensão segue a Política de Dados do Usuário da Chrome Web Store,
+inclusive os requisitos de Uso Limitado.
 
 ## Como apagar tudo
 
