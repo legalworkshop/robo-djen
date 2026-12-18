@@ -288,21 +288,24 @@ test('resumoTeste, amostraRecentes e avisoPrimeiraConsulta', () => {
   assert.match(T.avisoPrimeiraConsulta(0), /últimos 7 dias/);
 });
 
-test('descreverProcesso: com movimento, sem movimento e aguardando', () => {
+test('descreverProcesso: DJEN primeiro (última publicação pelo número), depois o DataJud', () => {
   const d = '00000011220208260001';
-  const a = T.descreverProcesso({ digitos: d, apelido: 'Silva', ultimaDescricao: 'Juntada', ultimaCarga: '2026-10-09T00:00:00Z' });
+  const a = T.descreverProcesso({ digitos: d, apelido: 'Silva', ultimaDescricao: 'Juntada', ultimaCarga: '2026-10-09T00:00:00Z',
+    djenSemeadoEm: '2026-12-17T10:00:00Z', djenUltima: { data: '2026-12-10', tipo: 'Intimação' } });
   assert.equal(a.nome, 'Silva (0000001-12.2020.8.26.0001)');
-  assert.equal(a.detalhe, 'Última movimentação: Juntada (dados do tribunal de 09/10/2026).');
+  assert.equal(a.djen, 'Última publicação no DJEN: 10/12/2026 (Intimação).');
+  assert.equal(a.datajud, 'No DataJud: Juntada (dados do tribunal de 09/10/2026).');
+  assert.equal(a.detalhe, a.djen + ' ' + a.datajud);
   assert.equal(a.titulo, 'Silva');
   assert.deepEqual(a.meta, ['0000001-12.2020.8.26.0001']);
   const b = T.descreverProcesso({ digitos: d, tribunal: 'TJSP', ultimaDescricao: 'Juntada de petição.',
-    ultimaVista: '2026-11-12T14:30:00Z', ultimaCarga: '2026-11-30T00:00:00Z' });
+    ultimaVista: '2026-11-12T14:30:00Z', ultimaCarga: '2026-11-30T00:00:00Z', djenSemeadoEm: '2026-12-17T10:00:00Z' });
   assert.equal(b.titulo, '0000001-12.2020.8.26.0001', 'sem apelido, o número é o título');
   assert.deepEqual(b.meta, ['TJSP'], 'e não se repete embaixo');
-  assert.equal(b.detalhe, 'Última movimentação: Juntada de petição em 12/11/2026 (dados do tribunal de 30/11/2026).');
-  assert.equal((b.detalhe.match(/movimenta/g) || []).length, 1, 'a palavra aparece uma vez');
-  assert.match(T.descreverProcesso({ digitos: d, situacao: 'aguardando primeira consulta' }).detalhe, /Aguardando a primeira consulta/);
-  assert.match(T.descreverProcesso({ digitos: d, ultimaConsulta: '2026-12-01T00:00:00Z' }).detalhe, /Sem movimentação/);
+  assert.equal(b.detalhe, 'Sem publicação no DJEN ainda. No DataJud: Juntada de petição em 12/11/2026 (dados do tribunal de 30/11/2026).');
+  const c = T.descreverProcesso({ digitos: d, situacao: 'aguardando primeira consulta' });
+  assert.equal(c.detalhe, 'Publicações no DJEN: aguardando a primeira consulta. DataJud: aguardando a primeira consulta.');
+  assert.match(T.descreverProcesso({ digitos: d, ultimaConsulta: '2026-12-01T00:00:00Z' }).datajud, /Sem andamento no DataJud ainda/);
 });
 
 test('textos das funções puras também seguem a regra de escrita', () => {
@@ -333,8 +336,8 @@ test('aviso de lacuna aparece enquanto não for dispensado', () => {
 test('processo não localizado no DataJud mostra a situação, e não "sem movimentação"', () => {
   const d = T.descreverProcesso({ digitos: '00043214020218260100', ultimaConsulta: '2026-12-17T10:00:00Z', situacao: 'Processo não localizado no DataJud (pode estar em segredo de justiça ou ainda não carregado).' });
   assert.match(d.detalhe, /não localizado/);
-  assert.equal(T.descreverProcesso({ digitos: '00043214020218260100', ultimaConsulta: 'x', situacao: 'OK' }).detalhe, 'Sem movimentação registrada ainda.');
-  assert.match(T.descreverProcesso({ digitos: '00043214020218260100', situacao: 'aguardando primeira consulta' }).detalhe, /Aguardando/);
+  assert.equal(T.descreverProcesso({ digitos: '00043214020218260100', ultimaConsulta: 'x', situacao: 'OK' }).datajud, 'Sem andamento no DataJud ainda.');
+  assert.match(T.descreverProcesso({ digitos: '00043214020218260100', situacao: 'aguardando primeira consulta' }).datajud, /aguardando/);
 });
 
 test('reconectar o mesmo bot não mexe no offset do service worker; bot novo usa o da página', () => {
@@ -384,7 +387,8 @@ test('configurações listam, acrescentam e removem processos pelas mensagens do
   assert.match(html, /Os processos e as OABs são os mesmos do Telegram/);
   const js = ler('opcoes.js');
   for (const tipo of ['estado', 'adicionarProcesso', 'removerProcesso']) assert.match(js, new RegExp(`tipo: '${tipo}'`), tipo);
-  assert.match(js, /deixa de ser consultado/, 'remover pede confirmação');
+  assert.match(js, /deixa de avisar as publicações dele/, 'remover pede confirmação');
+  assert.match(html, /cada publicação dos processos que você escolher acompanhar, pelo número/);
 });
 
 test('as telas oferecem parar de acompanhar, dispensar a lacuna e o aviso da sincronização', () => {
@@ -406,13 +410,17 @@ test('histórico: link no painel junto de Configurações, cabendo em 600 px, e 
   assert.match(ler('historico.html'), /<a class="topo-link" href="opcoes\.html">Configurações<\/a>/, 'volta às configurações');
 });
 
-test('histórico: abas de publicações e andamentos, navegação, filtros, número avulso', () => {
+test('histórico: abas Publicações e Processos, navegação, filtros com origem, número avulso', () => {
   const html = ler('historico.html');
-  for (const id of ['abaPublicacoes', 'abaAndamentos', 'painelPublicacoes', 'painelAndamentos', 'listaPublicacoes',
-    'btnRecentes', 'btnAntigas', 'numPagina', 'filtroOab', 'filtroTribunal', 'filtroTipo', 'buscando', 'fimPub',
-    'erroPub', 'listaAndamentos', 'cnjAvulso', 'btnAvulso', 'resultadoAvulso']) {
+  for (const id of ['abaPublicacoes', 'abaProcessos', 'painelPublicacoes', 'painelProcessos', 'listaPublicacoes',
+    'btnRecentes', 'btnAntigas', 'numPagina', 'filtroOrigem', 'filtroOab', 'filtroTribunal', 'filtroTipo', 'buscando', 'fimPub',
+    'erroPub', 'listaProcessos', 'cnjAvulso', 'btnAvulso', 'resultadoAvulso']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
+  assert.ok(!/Andamentos/.test(html), 'a aba Andamentos virou Processos');
+  assert.match(html, />Processos<\/button>/);
+  assert.match(html, /<option value="oab">Minha OAB<\/option>/);
+  assert.match(html, /<option value="processos">Processos acompanhados<\/option>/);
   assert.match(html, /role="tablist"/);
   assert.match(html, />Mais recentes</);
   assert.match(html, />Mais antigas</);
@@ -430,6 +438,11 @@ test('histórico: a página usa o motor e não grava historico, andamentos, conf
   assert.match(js, /Buscando no DJEN publicações de/);
   assert.match(js, /Não há publicações anteriores a/);
   assert.match(js, /cerca de um minuto/);
+  // Aba Processos: publicações do DJEN pelo número e linha do tempo do DataJud, por processo.
+  assert.match(js, /from '\.\/lib\/processoDjen\.js'/);
+  for (const f of ['doProcesso', 'atualizarCache']) assert.match(js, new RegExp(`PD\\.${f}\\(`), f);
+  for (const r of ['Ver as publicações', 'Ver a linha do tempo', 'Atualizar pelo DataJud', 'Atualizar pelo DJEN']) assert.ok(js.includes(r), r);
+  assert.match(js, /location\.hash === '#andamentos'/, 'endereço antigo da aba continua abrindo Processos');
 });
 
 test('histórico: vocabulário do DataJud (andamento, nunca intimação nem prazo do DataJud)', () => {

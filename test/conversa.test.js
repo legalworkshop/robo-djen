@@ -3,7 +3,7 @@
 // O Telegram é falso: nenhuma chamada sai da máquina.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora } from "./simulacoes.js";
+import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora, itemDjenSintetico, regraDjen } from "./simulacoes.js";
 import * as c from "../extensao/lib/comandos.js";
 import * as m from "../extensao/lib/mensagens.js";
 import * as tg from "../extensao/lib/telegram.js";
@@ -47,14 +47,16 @@ afterEach(() => {
 /**
  * Telegram falso. lotes: respostas do getUpdates, um lote por leitura (depois, vazio). Registra
  * sendMessage, editMessageText, answerCallbackQuery, setMyCommands e as leituras.
- * opcoes.editar: resposta do editMessageText ({ ok } padrão); opcoes.getUpdates: função própria.
+ * opcoes.editar: resposta do editMessageText ({ ok } padrão); opcoes.getUpdates: função própria;
+ * opcoes.djen: publicações sintéticas do DJEN por número de processo ({ digitos: [itens] }).
  */
 function telegramFalso(lotes, opcoes) {
   const op = opcoes || {};
   const t = { enviadas: [], editadas: [], respostas: [], comandos: [], leituras: [], acoes: [], ordem: [] };
   let n = 0;
   let id = 500;
-  instalarFetchFalso([{
+  t.djen = {};
+  instalarFetchFalso([regraDjen(op.djen || {}, [], t.djen), {
     url: /api\.telegram\.org\/bot[^/]+\/\w+$/,
     resposta: (url, req) => {
       const metodo = /\/(\w+)$/.exec(url)[1];
@@ -338,8 +340,11 @@ for (const [nome, formato] of [["formatado", CNJ1], ["só dígitos", P1], ["com 
     assert.equal(p.length, 1);
     assert.equal(p[0].digitos, P1);
     assert.equal(p[0].apelido, "Caso Silva");
-    assert.equal(p[0].situacao, "OK");
+    // DJEN pelo número primeiro (semeadura); o DataJud fica para depois, sem segurar a resposta.
+    assert.ok(p[0].djenSemeadoEm);
+    assert.equal(p[0].situacao, c.SITUACAO_AGUARDANDO);
     assert.match(t.enviadas.at(-1).texto, /Processo adicionado/);
+    assert.match(t.enviadas.at(-1).texto, /Ainda sem publicação no DJEN/);
     assert.deepEqual(dadosDosBotoes(t.enviadas.at(-1).botoes), ["m:proc:0:n", "m:menu:n"], "botões de resultado abrem mensagem nova");
     assert.deepEqual(chrome.dados.conversa, {}, "fluxo encerrado");
   });
@@ -386,12 +391,14 @@ test("fluxo acompanhar: Pular inclui sem apelido; Cancelar e o texto cancelar n�
   assert.deepEqual(chrome.dados.processos, []);
 });
 
-test("fluxo acompanhar: tribunal fora do DataJud e limite param antes do apelido", async () => {
+test("fluxo acompanhar: tribunal fora do DataJud segue para o apelido; o limite para antes", async () => {
   configurar();
+  // 1.1.0: o DJEN é a fonte principal, então o tribunal sem índice no DataJud também entra.
   let t = await conversar([msg("/acompanhar"), msg(SEM_TRIBUNAL)]);
-  assert.match(t.enviadas.at(-1).texto, /Não sei em qual tribunal/);
-  assert.deepEqual(chrome.dados.conversa, {});
+  assert.match(t.enviadas.at(-1).texto, /apelido/i);
+  assert.equal(chrome.dados.conversa.passo, "apelido");
   soltarFetchFalso();
+  chrome.dados.conversa = {};
   chrome.dados.processos = Array.from({ length: 50 }, (_, i) => ({ digitos: String(i).padStart(20, "9"), ativo: true }));
   t = await conversar([msg("/acompanhar")]);
   assert.match(t.enviadas.at(-1).texto, /limite/);
@@ -449,11 +456,15 @@ test("número colado: vários números perguntam uma vez e entram juntos, numa m
   const r = t.enviadas.at(-1).texto;
   assert.match(r, /0004321-40\.2021\.8\.26\.0100<\/code>: incluído/);
   assert.match(r, /já estava na lista/);
-  assert.match(r, /tribunal não está no DataJud/);
-  assert.deepEqual(depois, [P1, P3], "a primeira consulta sai depois, sem prender a conversa");
+  // Tribunal sem índice no DataJud entra (1.1.0), com a frase de que fica sem linha do tempo.
+  assert.match(r, /: incluído\. O DataJud não cobre este tribunal, então ele fica sem linha do tempo\./);
+  assert.doesNotMatch(r, /tribunal não está no DataJud/);
+  assert.deepEqual(depois.sort(), [P1, P3, SEM_TRIBUNAL].sort(), "a primeira consulta sai depois, sem prender a conversa");
   const procs = chrome.dados.processos;
-  assert.equal(procs.length, 3);
-  assert.ok(procs.filter((p) => p.digitos !== P2).every((p) => p.situacao === c.SITUACAO_AGUARDANDO));
+  assert.equal(procs.length, 4);
+  assert.ok(procs.filter((p) => p.digitos !== P2 && p.digitos !== SEM_TRIBUNAL).every((p) => p.situacao === c.SITUACAO_AGUARDANDO));
+  assert.equal(procs.find((p) => p.digitos === SEM_TRIBUNAL).situacao, c.SITUACAO_SEM_DATAJUD);
+  assert.ok(procs.every((p) => p.digitos === P2 || p.djenIncluidoEm));
   assert.deepEqual(chrome.dados.conversa, {});
 });
 
@@ -469,7 +480,8 @@ test("número colado: depois da primeira consulta, avisa os que o DataJud respon
   assert.equal(t.enviadas.length, antes + 2, "resultado dos colados e, depois, o aviso");
   assert.match(t.enviadas[antes].texto, /Processos colados/);
   const aviso = t.enviadas.at(-1);
-  assert.match(aviso.texto, /Processo não encontrado no DataJud/);
+  assert.match(aviso.texto, /Confira o número do processo/);
+  assert.match(aviso.texto, /e o DJEN não tem publicação dele/);
   assert.match(aviso.texto, /<code>0004321-40\.2021\.8\.26\.0100<\/code>/);
   assert.match(aviso.texto, /número digitado errado/);
   assert.match(aviso.texto, /Parar de acompanhar/);
@@ -489,7 +501,7 @@ test("número colado: mais de 10 números entram só os 10 primeiros", () => {
 test("tela de processos: 8 por página, Anterior e Próxima, Acompanhar novo processo e Voltar; vazia explica", async () => {
   configurar();
   let t = await conversar([toque("m:proc:0")]);
-  assert.match(t.editadas[0].texto, /andamento novo que o DataJud/);
+  assert.match(t.editadas[0].texto, /cada publicação nova do processo no DJEN/);
   assert.ok(!/intimação|prazo/i.test(t.editadas[0].texto));
   assert.deepEqual(dadosDosBotoes(t.editadas[0].botoes), ["p:novo", "m:menu"]);
   soltarFetchFalso();
@@ -516,7 +528,10 @@ test("detalhe do processo e renomear: novo apelido por texto, e Tirar o apelido"
   assert.match(det.texto, /Apelido: Velho/);
   assert.match(det.texto, /Tribunal: TJSP/);
   assert.match(det.texto, /Mero expediente \(código 11010\), em 28\/09\/2026/);
-  assert.deepEqual(dadosDosBotoes(det.botoes), ["p:lt:" + P1, "p:ren:" + P1, "p:rem:" + P1, "m:proc:0"]);
+  assert.match(det.texto, /Publicações no DJEN: aguardando a primeira consulta pelo número/);
+  assert.match(det.texto, /O DataJud atrasa semanas ou meses e não gera aviso/);
+  assert.deepEqual(dadosDosBotoes(det.botoes), ["p:pub:" + P1, "p:lt:" + P1, "p:ren:" + P1, "p:rem:" + P1, "m:proc:0"]);
+  assert.deepEqual(rotulosDosBotoes(det.botoes).slice(0, 2), ["Publicações", "Linha do tempo"]);
   await rodada(t);
   assert.match(t.editadas.at(-1).texto, /Mande o novo apelido/);
   assert.equal(chrome.dados.conversa.fluxo, "renomear");
@@ -535,12 +550,59 @@ test("parar de acompanhar pede confirmação; Sim, parar remove e responde em me
   const t = telegramFalso([[toque("p:rem:" + P1)], [toque("p:remsim:" + P1)]]);
   await rodada(t);
   assert.match(t.editadas[0].texto, /Parar de acompanhar <code>0004321-40\.2021\.8\.26\.0100<\/code> \(Caso\)\?/);
-  assert.match(t.editadas[0].texto, /deixa de ser consultado/);
+  assert.match(t.editadas[0].texto, /deixa de avisar as publicações dele/);
   assert.deepEqual(rotulosDosBotoes(t.editadas[0].botoes), ["Sim, parar", "Não"]);
   assert.equal(chrome.dados.processos.length, 1, "nada sai antes da confirmação");
   await rodada(t);
   assert.equal(chrome.dados.processos.length, 0);
   assert.match(t.enviadas.at(-1).texto, /Parei de acompanhar/);
+});
+
+test("detalhe do processo: botão Publicações mostra as 5 mais recentes do DJEN pelo número e abre cada uma", async () => {
+  configurar();
+  chrome.dados.processos = [{ digitos: P1, apelido: "Caso", ativo: true, tribunal: "TJSP", djenSemeadoEm: AGORA, djenUltima: { data: "2026-12-10", tipo: "Intimação", orgao: "1ª Vara" } }];
+  const itens = Array.from({ length: 7 }, (_, i) => itemDjenSintetico(800000001 + i, "2026-12-0" + (i + 1), { processo: P1, tipo: i % 2 ? "Edital" : "Intimação" }));
+  const t = telegramFalso([[toque("p:ver:" + P1)], [toque("p:pub:" + P1)], [toque("h:v:800000007")]], { djen: { [P1]: itens } });
+  await rodada(t);
+  assert.match(t.editadas[0].texto, /Última publicação no DJEN: 10\/12\/2026 \(Intimação, 1ª Vara\)/);
+  await rodada(t);
+  const tela = t.editadas.at(-1);
+  assert.match(tela.texto, /<b>Publicações<\/b> <code>0004321-40\.2021\.8\.26\.0100<\/code> \(Caso\)/);
+  assert.match(tela.texto, /As 5 mais recentes no DJEN, de 7/);
+  assert.match(tela.texto, /<b>1\.<\/b> 07\/12\/2026/);
+  assert.match(tela.texto, /03\/12\/2026/);
+  assert.ok(!/02\/12\/2026/.test(tela.texto), "só as 5 mais recentes");
+  assert.equal(t.djen.processo, 1, "uma consulta ao DJEN pelo número");
+  const dados = dadosDosBotoes(tela.botoes);
+  assert.deepEqual(dados.filter((d) => d.startsWith("h:v:")), ["h:v:800000007", "h:v:800000006", "h:v:800000005", "h:v:800000004", "h:v:800000003"]);
+  assert.ok(dados.includes("p:lt:" + P1) && dados.includes("p:ver:" + P1));
+  // Consultar não marca como vista nem avisa.
+  assert.equal(chrome.dados.idsAvisados, undefined);
+  assert.equal(chrome.dados.publicacoes, undefined);
+  await rodada(t);
+  const aberta = t.enviadas.at(-1) || t.editadas.at(-1);
+  assert.match((aberta && aberta.texto) || "", /Texto sintético da publicação 800000007/);
+});
+
+test("detalhe do processo: Publicações com o DJEN fora do ar mostra o guardado e a ressalva", async () => {
+  configurar();
+  chrome.dados.processos = [{ digitos: P1, apelido: "", ativo: true, djenSemeadoEm: AGORA }];
+  chrome.dados.processosDjen = { [P1]: { consultadoEm: AGORA, total: 1, itens: [{ id: "800000001", hash: "h1", data: "2026-12-01", tribunal: "TJSP", tipo: "Intimação", orgao: "1ª Vara", classe: "", processo: P1, trecho: "Trecho guardado.", texto: "Texto guardado.", textoCortado: false, linkCertidao: "", oabs: [] }] } };
+  // O DJEN responde 400 (falha definitiva, sem nova tentativa); o Telegram é um falso mínimo.
+  const t2 = { leituras: [], editadas: [], enviadas: [] };
+  instalarFetchFalso([{ url: "comunicaapi", resposta: { status: 400 } }, { url: /api\.telegram\.org/, resposta: (url, req) => {
+    const metodo = /\/(\w+)$/.exec(url)[1];
+    const j = JSON.parse(req.body || "{}");
+    if (metodo === "getUpdates") return { json: { ok: true, result: t2.leituras.push(j) === 1 ? [toque("p:pub:" + P1)] : [] } };
+    if (metodo === "editMessageText") t2.editadas.push({ texto: j.text, botoes: j.reply_markup ? j.reply_markup.inline_keyboard : null });
+    if (metodo === "sendMessage") t2.enviadas.push({ chat: j.chat_id, texto: j.text });
+    return { json: { ok: true, result: { message_id: 1 } } };
+  } }]);
+  await rodada(t2);
+  const tela = t2.editadas.at(-1);
+  assert.match(tela.texto, /01\/12\/2026/);
+  assert.match(tela.texto, /Atenção:/);
+  assert.match(tela.texto, /confira direto no DJEN/);
 });
 
 // ---------------------------------------------------------------------------

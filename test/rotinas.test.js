@@ -451,18 +451,20 @@ test("DataJud: ciclo diário com base na primeira consulta, sem avisar o passado
   assert.ok(f.chamadas.length > antes);
 });
 
-test("DataJud: movimento novo é avisado com notificação e a base avança", async () => {
+test("DataJud: movimento novo não é avisado (1.1.0); a base avança e a contagem fica para o /situacao", async () => {
   await preparar({ datajudChave: "ChaveSinteticaDeTeste0123456789" });
   await armazem.gravar("processos", [processo(P1, { apelido: "Caso A", ultimaVista: "2020-01-01T00:00:00.000Z" })]);
   const f = instalarFetchFalso(regrasDatajud({ status: 200, json: fixtureJson("datajud_amostra.json") }));
   const r = await rotinas.rotinaDatajud();
   assert.equal(r.ok, true);
-  assert.equal(enviosTelegram(f).length, 1);
-  assert.ok(chromeFalso.notificacoes.some((n) => n.id === "proc-" + P1));
+  assert.equal(enviosTelegram(f).length, 0);
+  assert.ok(!chromeFalso.notificacoes.some((n) => n.id === "proc-" + P1));
   assert.equal((await armazem.ler("estado")).datajud.comNovidade, 1);
+  assert.notEqual((await armazem.ler("processos"))[0].ultimaVista, "2020-01-01T00:00:00.000Z");
   // Nova rodada forçada: nada novo.
   await rotinas.rotinaDatajud({ forcar: true });
-  assert.equal(enviosTelegram(f).length, 1);
+  assert.equal(enviosTelegram(f).length, 0);
+  assert.equal((await armazem.ler("estado")).datajud.comNovidade, 0);
 });
 
 test("DataJud: orçamento de tempo para o disparo e continua do cursor no seguinte", async () => {
@@ -520,9 +522,13 @@ test("adicionarProcesso valida o número, respeita o teto, grava a base e não a
   assert.equal((await rotinas.adicionarProcesso("0004321-40.2021.8.26.0101")).ok, false, "dígito verificador");
   const ok = await rotinas.adicionarProcesso("0004321-40.2021.8.26.0100", "  Caso <b>A</b> ");
   assert.equal(ok.ok, true);
-  assert.equal(ok.consultado, true);
   assert.equal(ok.processo.apelido, "Caso b A /b");
-  assert.ok(ok.processo.ultimaVista);
+  assert.ok(ok.processo.djenSemeadoEm, "DJEN consultado e semeado antes da resposta");
+  assert.deepEqual(ok.djen, { ok: true, total: 0, ultima: null });
+  assert.match(ok.mensagem, /Processo incluído\. Ainda sem publicação no DJEN/);
+  // O DataJud vem depois, em segundo plano, e grava a base sem avisar.
+  await ok.consultaDatajud;
+  assert.ok((await armazem.ler("processos"))[0].ultimaVista);
   assert.equal(enviosTelegram(f).length, 0);
   assert.equal((await rotinas.adicionarProcesso(P1)).jaExistia, true);
   assert.equal((await armazem.ler("processos")).length, 1);
@@ -538,8 +544,9 @@ test("adicionarProcesso com o DataJud fora do ar grava como aguardando a primeir
   instalarFetchFalso(regrasDatajud({ status: 504, texto: "x" }));
   const r = await rotinas.adicionarProcesso(P1, "Caso");
   assert.equal(r.ok, true);
-  assert.equal(r.consultado, false);
+  await r.consultaDatajud;
   const p = (await armazem.ler("processos"))[0];
+  assert.match(p.situacao, /^Aguardando primeira consulta/);
   assert.equal(p.ultimaVista, "");
   assert.equal(p.ativo, true);
 });
@@ -763,17 +770,19 @@ test("notificação do navegador bloqueada, sem Telegram: a publicação segue p
   }
 });
 
-test("adicionarProcesso: DataJud sem registro dá mensagem própria e a consulta roda com keepalive", async () => {
+test("adicionarProcesso: sem registro no DataJud e sem publicação no DJEN, notificação com Parar de acompanhar; consulta com keepalive", async () => {
   await preparar({ datajudChave: "ChaveSinteticaDeTeste0123456789" });
   rotinas.ajustes.keepaliveMs = 10;
   instalarFetchFalso(regrasDatajud(async () => { await new Promise((r) => setTimeout(r, 60)); return { status: 200, json: fixtureJson("datajud_vazio.json") }; }));
   const r = await rotinas.adicionarProcesso(P1, "Novo");
   assert.equal(r.ok, true);
-  assert.equal(r.naoLocalizado, true);
-  assert.match(r.mensagem, /não tem registro dele/);
-  assert.match(r.mensagem, /Confira o número/);
-  assert.match(r.mensagem, /Parar de acompanhar/);
-  assert.ok(!/ficou como base/.test(r.mensagem));
+  assert.match(r.mensagem, /Ainda sem publicação no DJEN/);
+  const res = await r.consultaDatajud;
+  assert.deepEqual(res.naoLocalizados, [P1]);
+  const n = chromeFalso.notificacoes.find((x) => x.id === "ctx-proc-" + P1);
+  assert.ok(n, "notificação de número possivelmente errado");
+  assert.match(n.opcoes.title, /confira o número do processo/);
+  assert.equal(n.opcoes.buttons.length, 1);
   assert.ok(chromeFalso.contadores.getPlatformInfo >= 2, "keepalive durante a consulta: " + chromeFalso.contadores.getPlatformInfo);
   const p = (await armazem.ler("processos"))[0];
   assert.equal(p.situacao, rotinas.SITUACAO_NAO_LOCALIZADO);

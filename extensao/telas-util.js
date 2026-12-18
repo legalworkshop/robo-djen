@@ -355,7 +355,9 @@ export function avisoPrimeiraConsulta(totalTeste) {
  * Processo acompanhado, no formato único do painel e das configurações:
  *   titulo  apelido, ou o número quando não há apelido;
  *   meta    [número (se houver apelido), tribunal], para a linha de baixo, unidas por SEP;
- *   detalhe última movimentação com a data dela e a data dos dados do tribunal, ou a situação;
+ *   detalhe a última publicação no DJEN (a fonte dos avisos, desde a 1.1.0) e, depois, o último
+ *           andamento do DataJud com a data dos dados do tribunal, ou a situação do DataJud;
+ *   djen    só a parte do DJEN; datajud só a parte do DataJud;
  *   nome    apelido com o número entre parênteses, para as frases de confirmação.
  */
 export function descreverProcesso(p) {
@@ -363,23 +365,31 @@ export function descreverProcesso(p) {
   const nome = p.apelido ? `${p.apelido} (${numero})` : numero;
   const titulo = p.apelido || numero;
   const meta = [p.apelido ? numero : '', p.tribunal || ''].filter(Boolean);
-  let detalhe;
+  let djen;
+  if (p.djenUltima && p.djenUltima.data) {
+    djen = `Última publicação no DJEN: ${dataBr(p.djenUltima.data)}${p.djenUltima.tipo ? ` (${p.djenUltima.tipo})` : ''}.`;
+  } else if (p.djenSemeadoEm) {
+    djen = 'Sem publicação no DJEN ainda.';
+  } else {
+    djen = 'Publicações no DJEN: aguardando a primeira consulta.';
+  }
+  let datajud;
   const situacao = String(p.situacao || '').trim();
   const situacaoEspecial = situacao && situacao !== 'OK' && !/^aguardando/i.test(situacao);
   if (p.ultimaDescricao) {
-    detalhe = `Última movimentação: ${String(p.ultimaDescricao).trim().replace(/\.+$/, '')}`;
-    if (p.ultimaVista) detalhe += ` em ${dataBr(p.ultimaVista)}`;
-    if (p.ultimaCarga) detalhe += ` (dados do tribunal de ${dataBr(p.ultimaCarga)})`;
-    detalhe += '.';
-    if (situacaoEspecial) detalhe += ` ${situacao}`;
+    datajud = `No DataJud: ${String(p.ultimaDescricao).trim().replace(/\.+$/, '')}`;
+    if (p.ultimaVista) datajud += ` em ${dataBr(p.ultimaVista)}`;
+    if (p.ultimaCarga) datajud += ` (dados do tribunal de ${dataBr(p.ultimaCarga)})`;
+    datajud += '.';
+    if (situacaoEspecial) datajud += ` ${situacao}`;
   } else if (situacaoEspecial) {
-    detalhe = situacao;
+    datajud = situacao;
   } else if (/aguardando/i.test(situacao) || !p.ultimaConsulta) {
-    detalhe = 'Aguardando a primeira consulta ao DataJud.';
+    datajud = 'DataJud: aguardando a primeira consulta.';
   } else {
-    detalhe = 'Sem movimentação registrada ainda.';
+    datajud = 'Sem andamento no DataJud ainda.';
   }
-  return { nome, titulo, meta, detalhe };
+  return { nome, titulo, meta, detalhe: `${djen} ${datajud}`, djen, datajud };
 }
 
 /** Quebra uma linha digitada ("0000000-00... apelido") em CNJ e apelido. */

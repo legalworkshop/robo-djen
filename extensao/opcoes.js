@@ -699,7 +699,7 @@ function pedirConfirmacaoRemocao(li, p, botao) {
   botao.disabled = true;
   const caixa = elemento('div', 'proc-confirma');
   caixa.appendChild(elemento('p', null,
-    `Parar de acompanhar ${nomeDoProcesso(p)}? O histórico de andamentos dele deixa de ser consultado.`));
+    `Parar de acompanhar ${nomeDoProcesso(p)}? O robô deixa de avisar as publicações dele.`));
   const acoes = elemento('div', 'acoes');
   const sim = elemento('button', 'perigo', 'Sim, parar');
   sim.type = 'button';
@@ -761,7 +761,7 @@ async function adicionarProcessoCfg() {
       bloco('buscandoProcessoCfg', false);
     }
     if (r.ok === false) { msg('erroProcessoCfg', r.erro || 'Não consegui adicionar o processo. Tente de novo em alguns minutos.'); return; }
-    msg('okProcessoCfg', r.mensagem || 'Processo adicionado. O andamento aparece depois da primeira consulta ao DataJud.');
+    msg('okProcessoCfg', r.mensagem || 'Processo incluído. O robô avisa cada publicação nova dele no DJEN.');
     $('cnjCfg').value = '';
     $('apelidoCfg').value = '';
     await desenharProcessosCfg();

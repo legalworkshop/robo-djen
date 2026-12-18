@@ -34,7 +34,7 @@
     <section class="passo palco" id="passo1" hidden>
       <div class="coluna">
         <h2>antes de começar.</h2>
-        <p class="lede">O Robô DJEN lê as publicações do Diário de Justiça Eletrônico Nacional (DJEN) feitas em nome da sua OAB e <span class="forte">avisa cada uma no seu Telegram e no navegador</span>. Também pode avisar o andamento de processos que você escolher acompanhar, pelo DataJud.</p>
+        <p class="lede">O Robô DJEN lê as publicações do Diário de Justiça Eletrônico Nacional (DJEN) feitas em nome da sua OAB e <span class="forte">avisa cada uma no seu Telegram e no navegador</span>. Também avisa cada publicação dos processos que você escolher acompanhar, pelo número, mesmo sem a sua OAB.</p>
 
         <div class="aviso">
           <strong>O que o robô não cobre</strong>
@@ -42,8 +42,8 @@
             <li>Intimação pessoal (por oficial de justiça, carta ou mandado).</li>
             <li>Comunicações pelo Domicílio Judicial Eletrônico.</li>
             <li>Intimação feita dentro do sistema do próprio tribunal (portais como PJe, e-SAJ, eproc e Projudi), quando ela não é publicada no DJEN.</li>
-            <li>Publicação em que o tribunal não informou a sua OAB como destinatária (por exemplo, cadastro sem OAB ou com OAB de outra seccional). Se atua em mais de uma seccional, cadastre cada inscrição.</li>
-            <li>O andamento do DataJud chega com atraso de semanas ou meses, conforme o tribunal: serve para acompanhar, não para contar prazo.</li>
+            <li>Publicação em que o tribunal não informou a sua OAB como destinatária (por exemplo, cadastro sem OAB ou com OAB de outra seccional), salvo nos processos que você acompanha, que são consultados também pelo número. Se atua em mais de uma seccional, cadastre cada inscrição.</li>
+            <li>A linha do tempo do DataJud (andamentos do processo) chega com atraso de semanas ou meses, conforme o tribunal: fica só para consulta e não gera aviso.</li>
           </ul>
           <p class="fecho">O robô é um aviso auxiliar. A fonte oficial é o DJEN, e a responsabilidade de acompanhar prazos continua sendo sua.</p>
         </div>
@@ -235,7 +235,7 @@
       <div class="coluna">
         <h2>configurações.</h2>
         <div class="estado-robo" id="situacaoCfg"></div>
-        <p class="atalho-historico"><a class="botao secundario" href="historico.html">Ver o histórico</a> <span class="suave">Publicações do DJEN desde 2020 e a linha do tempo dos processos.</span></p>
+        <p class="atalho-historico"><a class="botao secundario" href="historico.html">Ver o histórico</a> <span class="suave">Publicações do DJEN desde 2020 e, por processo acompanhado, as publicações e a linha do tempo.</span></p>
         <p class="suave">O Robô DJEN deve ficar ativo em um computador só. Com a sincronização do navegador ligada, a extensão pode aparecer sozinha nos seus outros computadores: lá, não a configure com o mesmo bot e desative-a no menu Extensões do navegador. Duas cópias com o mesmo bot avisam em dobro e disputam os comandos.</p>
       </div>
       <figure class="figura escuro">
@@ -294,9 +294,10 @@
         </div>
       </div>
       <div class="acoes"><button type="button" class="secundario" id="btnAddProcessoCfg">Acompanhar</button></div>
-      <div class="msg info" id="buscandoProcessoCfg" hidden><span class="girando"></span>Consultando o DataJud para guardar o andamento atual. Pode levar até um minuto.</div>
+      <div class="msg info" id="buscandoProcessoCfg" hidden><span class="girando"></span>Consultando o DJEN pelo número do processo.</div>
       <div class="msg erro" id="erroProcessoCfg" role="alert" hidden></div>
       <div class="msg sucesso" id="okProcessoCfg" role="status" hidden></div>
+      <p class="nota">O robô avisa cada publicação nova destes processos no DJEN, pelo número, com ou sem a sua OAB. A linha do tempo do DataJud fica na página Histórico, só para consulta.</p>
       <p class="nota">Os processos e as OABs são os mesmos do Telegram: o que você muda aqui aparece lá, e o contrário também.</p>
     </div>
 

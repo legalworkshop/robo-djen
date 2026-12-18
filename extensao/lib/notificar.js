@@ -184,21 +184,6 @@ export async function publicacoesSoNoNavegador(pubs, config) {
   return ultimo;
 }
 
-/** Avisa movimentos novos de um processo (DataJud). */
-export async function movimentos(processo, novos, resumo, config) {
-  const msg = mensagens.movimentos(processo.cnj, processo.apelido, novos, resumo);
-  const t = await enviarTelegram(msg, config);
-  if (!t.ok) return t;
-  const nome = processo.apelido ? processo.apelido : processo.cnj;
-  const n = await avisarNavegador("proc-" + processo.digitos,
-    "Novo andamento: " + nome,
-    novos.length === 1 ? "1 movimentação nova no DataJud." : novos.length + " movimentações novas no DataJud.",
-    config);
-  if (t.pulou && n.pulou) return { ok: false, erro: ERRO_SEM_CANAL, pulou: true, semCanal: true };
-  if (t.pulou && !n.ok) return { ok: false, erro: n.erro, pulou: false };
-  return { ok: true, erro: n.ok ? "" : n.erro, pulou: false };
-}
-
 /** Avisa que a consulta ao DJEN falhou, pelos dois canais. */
 export async function falha(erro, config) {
   const t = await enviarTelegram(mensagens.falhaDjen(erro), config);

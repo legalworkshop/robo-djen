@@ -51,6 +51,8 @@
 .filtros > div { margin-bottom: 16px; }
 .filtros label { margin: 0 0 6px 0; font-size: 13px; }
 .filtros select { height: 42px; font-size: 15px; padding: 8px 12px; }
+/* "Processos acompanhados" cabe inteiro na coluna de 220 px. */
+#filtroOrigem { font-size: 14px; padding-left: 10px; padding-right: 4px; }
 select:disabled { opacity: 0.6; }
 
 /* ---------- publicações ---------- */
@@ -122,7 +124,7 @@ select:disabled { opacity: 0.6; }
 .principal > .nota { margin-top: 28px; }
 #erroPub a { margin-left: 4px; }
 
-/* ---------- andamentos ---------- */
+/* ---------- processos ---------- */
 .principal h3 { font-size: 20px; margin: 48px 0 8px 0; }
 .principal h3.primeiro { margin-top: 0; }
 .principal h3 + .suave { margin-bottom: 4px; }
@@ -136,6 +138,18 @@ select:disabled { opacity: 0.6; }
 .linha .acoes { margin-top: 20px; }
 .linha .acoes .suave { margin: 0; }
 .linha .msg { margin-top: 14px; }
+/* Dois botões por processo, empilhados à direita; as linhas do DJEN e do DataJud ocupam a coluna 1. */
+.processos .proc-acao { grid-row: 1 / span 5; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.processos .proc-djen { grid-column: 1; font-size: 14px; color: var(--texto-2); margin: 6px 0 0 0; }
+.processos .bloco-proc { grid-column: 1 / -1; margin-top: 16px; }
+.bloco-proc > .rotulo-bloco {
+  display: block; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--texto-3); padding-bottom: 8px; border-bottom: 1px solid var(--filete);
+}
+.bloco-proc .publicacoes { margin-top: 4px; }
+.bloco-proc .acoes { margin-top: 16px; }
+.bloco-proc .acoes .suave { margin: 0; }
+.bloco-proc .msg { margin-top: 14px; }
 
 /* Linha do tempo: data à esquerda, trilho com um marco por andamento, o mais recente em claro. */
 .tempo { list-style: none; padding: 0; margin: 18px 0 0 0; }

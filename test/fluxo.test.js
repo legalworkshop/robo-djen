@@ -69,8 +69,20 @@ const servidor = {
   datajud: { status: 200, json: fixtureJson("datajud_amostra.json") }
 };
 
-function respostaDjen() {
-  return { status: 200, json: { status: "success", message: "ok", count: servidor.djenItens.length, items: servidor.djenItens } };
+/** DJEN falso: pela OAB, todos os itens; pelo número do processo (1.1.0), só os daquele processo. */
+function respostaDjen(url) {
+  const numero = new URL(url).searchParams.get("numeroProcesso");
+  const itens = numero ? servidor.djenItens.filter((it) => it.numero_processo === numero) : servidor.djenItens;
+  return { status: 200, json: { status: "success", message: "ok", count: itens.length, items: itens } };
+}
+
+/** Espera a consulta em segundo plano (DataJud depois do cadastro) chegar à condição, até 3 s. */
+async function esperarAte(condicao) {
+  for (let i = 0; i < 300; i++) {
+    if (await condicao()) return true;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return false;
 }
 
 let fetchFalso;
@@ -286,51 +298,57 @@ test("fluxo: o alarme do DJEN avisa duas publicações, uma mensagem e uma notif
   assert.match(chromeFalso.abas.at(-1).url, /^https:\/\/comunicaapi\.pje\.jus\.br\/api\/v1\/comunicacao\/hashSintetico0+1\/certidao$/);
 });
 
-test("fluxo: /add pelo Telegram grava a base do DataJud sem avisar o passado", async () => {
+test("fluxo: /add pelo Telegram semeia o DJEN pelo número, responde na hora e grava o DataJud depois, sem avisar o passado", async () => {
   fixarAgora("2026-12-17T13:40:00-03:00");
   servidor.datajud = { status: 200, json: fixtureJson("datajud_amostra.json") };
   const antes = tg.para(DONO).length;
+  const avisadosAntes = (await armazem.ler("publicacoes")).length;
   tg.receber(DONO, "/add " + CNJ1 + " Caso A");
   const r = await disparar("comandos");
   assert.equal(r.ok, true);
   assert.equal(r.processadas, 1);
+  // Consulta ao DJEN pelo número do processo.
+  assert.ok(fetchFalso.chamadas.some((c) => /comunicacao\?numeroProcesso=00043214020218260100/.test(c.url)));
   const respostas = tg.para(DONO).slice(antes).map((m) => m.texto);
-  assert.equal(respostas.length, 2);
-  assert.match(respostas[0], /Consultando o DataJud/);
-  assert.match(respostas[1], /Processo adicionado/);
-  assert.match(respostas[1], /Caso A/);
-  assert.ok(!respostas.some((t) => /Andamento novo/.test(t)));
+  assert.equal(respostas.length, 1);
+  assert.match(respostas[0], /Processo adicionado/);
+  assert.match(respostas[0], /Caso A/);
+  assert.match(respostas[0], /No DJEN há 1 publicação dele; a última em 15\/12\/2026/);
+  const p0 = (await armazem.ler("processos")).find((x) => x.digitos === P1);
+  assert.ok(p0.djenSemeadoEm);
+  assert.equal((await armazem.ler("publicacoes")).length, avisadosAntes, "nada do passado é avisado");
+  // O DataJud chega depois, em segundo plano, sem mensagem.
+  assert.ok(await esperarAte(async () => ((await armazem.ler("processos")).find((x) => x.digitos === P1) || {}).situacao === "OK"));
   const p = (await armazem.ler("processos")).find((x) => x.digitos === P1);
   assert.equal(p.apelido, "Caso A");
   assert.equal(p.tribunal, "TJSP");
-  assert.equal(p.situacao, "OK");
   assert.equal(new Date(p.ultimaVista).toISOString(), "2026-10-20T03:01:45.000Z");
+  assert.equal(tg.para(DONO).length, antes + 1);
   // Sem chave guardada, a chave veio da wiki do CNJ e ficou na configuração.
   assert.equal(chamadasA(/datajud-wiki/), 1);
   assert.ok((await armazem.ler("config")).datajudChave);
   // O comando não se repete no minuto seguinte.
   fixarAgora("2026-12-17T13:41:00-03:00");
   assert.equal((await disparar("comandos")).processadas, 0);
-  assert.equal(tg.para(DONO).length, antes + 2);
+  assert.equal(tg.para(DONO).length, antes + 1);
 });
 
-test("fluxo: processo incluído pelo painel com o DataJud fora entra aguardando a primeira consulta", async () => {
+test("fluxo: processo incluído pelo painel com o DataJud fora responde pelo DJEN e fica aguardando o DataJud", async () => {
   servidor.datajud = { status: 504, texto: "Gateway Time-out" };
   const r = await pedir({ tipo: "adicionarProcesso", cnj: CNJ2, apelido: "Caso B" });
   assert.equal(r.ok, true);
-  assert.equal(r.consultado, false);
-  assert.match(r.mensagem, /tenta de novo/);
+  assert.equal(r.consultaDatajud, undefined, "a promessa não vai para a tela");
+  assert.match(r.mensagem, /Processo incluído\. No DJEN há 1 publicação dele/);
+  assert.ok(await esperarAte(async () => ((await armazem.ler("processos")).find((x) => x.digitos === P2) || {}).diasSemResposta === 1));
   const p = (await armazem.ler("processos")).find((x) => x.digitos === P2);
   assert.match(p.situacao, /^aguardando primeira consulta: o DataJud, serviço do CNJ, não respondeu na última tentativa \(código 504\)/i);
-  assert.match(r.mensagem, /lento ou sobrecarregado/);
-  // Primeiro dia da sequência sem resposta: a repescagem tenta de novo no mesmo dia.
-  assert.equal(p.diasSemResposta, 1);
   assert.ok(p.semRespostaDesde);
   assert.equal(p.ultimaVista, "");
-  assert.match(T.descreverProcesso(p).detalhe, /Aguardando a primeira consulta/);
+  assert.match(T.descreverProcesso(p).detalhe, /Última publicação no DJEN: 14\/12\/2026 \(Lista de distribuição\)/);
+  assert.match(T.descreverProcesso(p).detalhe, /DataJud: aguardando a primeira consulta/);
 });
 
-test("fluxo: a rotina do DataJud avisa o movimento novo e só grava a base do processo que aguardava", async () => {
+test("fluxo: a rotina do DataJud não avisa andamento (1.1.0): grava a base e a linha do tempo, em silêncio", async () => {
   const comNovo = fixtureJson("datajud_amostra.json");
   comNovo.hits.hits[0]._source.movimentos.push({
     codigo: 85, dataHora: "2026-12-16T15:00:00.000Z", nome: "Petição",
@@ -340,21 +358,22 @@ test("fluxo: a rotina do DataJud avisa o movimento novo e só grava a base do pr
   servidor.datajud = { status: 200, json: comNovo };
   fixarAgora("2026-12-17T14:00:00-03:00");
   const antes = tg.para(DONO).length;
+  const notifAntes = chromeFalso.notificacoes.length;
   const r = await disparar("datajud");
   assert.equal(r.ok, true);
   assert.equal(r.consultados, 2);
-  const novas = tg.para(DONO).slice(antes);
-  assert.equal(novas.length, 1, "um aviso só: o processo que aguardava não despeja o passado");
-  assert.match(novas[0].texto, /Andamento novo: Caso A/);
-  assert.match(novas[0].texto, /16\/12\/2026: Petição/);
-  assert.ok(chromeFalso.notificacoes.some((n) => n.id === "proc-" + P1));
-  assert.ok(!chromeFalso.notificacoes.some((n) => n.id === "proc-" + P2));
+  assert.equal(tg.para(DONO).length, antes, "nenhuma mensagem no Telegram");
+  assert.equal(chromeFalso.notificacoes.length, notifAntes, "nenhuma notificação");
   const procs = await armazem.ler("processos");
   const a = procs.find((x) => x.digitos === P1);
   const b = procs.find((x) => x.digitos === P2);
   assert.equal(a.ultimaVista, "2026-12-16T15:00:00.000Z");
   assert.equal(b.situacao, "OK");
   assert.equal(b.ultimaVista, "2026-12-16T15:00:00.000Z");
+  // A linha do tempo guardada acompanha a rotina (histórico e botão Linha do tempo do Telegram).
+  const lt = (await armazem.ler("andamentos"))[P1];
+  assert.ok(lt && lt.encontrado);
+  assert.match(lt.movimentos[0].descricao, /Petição/);
   const e = (await armazem.ler("estado")).datajud;
   assert.equal(e.cicloDia, "2026-12-17");
   assert.equal(e.comNovidade, 1);
@@ -363,7 +382,7 @@ test("fluxo: a rotina do DataJud avisa o movimento novo e só grava a base do pr
   assert.equal((await disparar("datajud")).pulou, true);
 });
 
-test("fluxo: o resumo diário sai uma vez, na hora escolhida, com as publicações do dia", async () => {
+test("fluxo: o resumo diário sai uma vez, na hora escolhida, com as publicações do dia por origem e sem o DataJud", async () => {
   fixarAgora("2026-12-17T17:30:00-03:00");
   assert.equal((await disparar("resumo")).pulou, true);
   fixarAgora("2026-12-17T18:05:00-03:00");
@@ -373,8 +392,8 @@ test("fluxo: o resumo diário sai uma vez, na hora escolhida, com as publicaçõ
   const resumo = tg.para(DONO).slice(antes);
   assert.equal(resumo.length, 1);
   assert.match(resumo[0].texto, /Resumo de 17\/12\/2026/);
-  assert.match(resumo[0].texto, /2 publicações novas avisadas/);
-  assert.match(resumo[0].texto, /2 processos conferidos, 1 com andamento novo/);
+  assert.match(resumo[0].texto, /2 publicações novas avisadas \(2 pela OAB, 0 em processos acompanhados\)/);
+  assert.doesNotMatch(resumo[0].texto, /DataJud|andamento/);
   assert.ok(chromeFalso.notificacoes.some((n) => n.id === "resumo-diario"));
   fixarAgora("2026-12-17T18:35:00-03:00");
   assert.equal((await disparar("resumo")).pulou, true);

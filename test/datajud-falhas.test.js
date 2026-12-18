@@ -2,7 +2,7 @@
 // resposta, e processo que o DataJud não tem (cadastro e rotina).
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora, fixtureJson } from "./simulacoes.js";
+import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora, fixtureJson, itemDjenSintetico, regraDjen } from "./simulacoes.js";
 import * as armazem from "../extensao/lib/armazem.js";
 import * as rotinas from "../extensao/lib/rotinas.js";
 import * as datajud from "../extensao/lib/datajud.js";
@@ -177,7 +177,7 @@ test("rotina: processo com base que some do DataJud não é falha e mantém a ba
 // Resumo diário
 // ---------------------------------------------------------------------------
 
-test("resumo: falha de 1 ou 2 dias não aparece; no 3º dia seguido sai o processo pelo número e apelido", async () => {
+test("resumo: o DataJud saiu do resumo (1.1.0); 3 dias sem resposta ficam só no /situacao, pelo número e apelido", async () => {
   await preparar();
   await armazem.gravar("processos", [processo({ ultimaVista: "2026-09-28T10:00:00.000Z", ultimaDescricao: "Conclusos" })]);
   const f = servidor({ status: 504, texto: "Gateway Time-out" });
@@ -189,57 +189,57 @@ test("resumo: falha de 1 ou 2 dias não aparece; no 3º dia seguido sai o proces
     const textos = f.textos().filter((t) => /^<b>Resumo de/.test(t));
     return textos[textos.length - 1];
   };
-  const t1 = await resumoDe("2026-12-16");
-  const t2 = await resumoDe("2026-12-17");
-  for (const t of [t1, t2]) {
+  for (const dia of ["2026-12-16", "2026-12-17", "2026-12-18"]) {
+    const t = await resumoDe(dia);
     assert.ok(t);
-    assert.doesNotMatch(t, /falhas|teve falha|não respondeu|sem resposta/i, t);
-    assert.match(t, /DataJud: última consulta em \d\d\/12\/2026, nenhum andamento novo avisado\./);
+    assert.doesNotMatch(t, /DataJud|andamento|falhas|não respondeu|sem resposta/i, t);
   }
-  const t3 = await resumoDe("2026-12-18");
-  assert.match(t3, /O DataJud, serviço do CNJ, não respondeu sobre o processo <code>0004321-40\.2021\.8\.26\.0100<\/code> \(Caso A\) desde 16\/12; o robô continua tentando\./, t3);
-  assert.doesNotMatch(t3, /falhas/i);
+  const semResposta = datajud.semRespostaProlongada(await armazem.ler("processos"));
+  assert.equal(semResposta.length, 1);
+  assert.match(m.msgStatus({ datajudSemResposta: semResposta }), /O DataJud, serviço do CNJ, não respondeu sobre o processo <code>0004321-40\.2021\.8\.26\.0100<\/code> \(Caso A\) desde 16\/12; o robô continua tentando\./);
 });
 
-test("resumo: estado antigo (0.3.0) com ok false e erro genérico não fala em falhas", () => {
+test("resumo: estado antigo (0.3.0) com ok false e erro genérico não fala do DataJud nem de falhas", () => {
   fixarAgora("2026-12-18T08:00:00-03:00");
   const t = m.msgResumoDiario({
     djen: { em: iso("2026-12-18T07:00:00-03:00"), ok: true, novas: 0 },
     datajud: { em: iso("2026-12-18T04:00:00-03:00"), ok: false, consultados: 0, comNovidade: 0, falhas: 1, erro: "1 processo(s) sem resposta do DataJud" }
   });
-  assert.doesNotMatch(t, /falhas|teve falha|sem resposta/i);
-  assert.match(t, /DataJud: última consulta em 18\/12\/2026, nenhum andamento novo avisado\./);
+  assert.doesNotMatch(t, /falhas|teve falha|sem resposta|DataJud/i);
+  assert.match(m.msgStatus({ datajud: { em: iso("2026-12-18T04:00:00-03:00"), consultados: 3 } }), /DataJud \(linha do tempo, sem aviso\): última consulta em 18\/12\/2026, 3 processos conferidos\./);
 });
 
-test("resumo: mais de 5 processos sem resposta cita 5 e conta os demais; /status mostra o mesmo", () => {
+test("/situacao: mais de 5 processos sem resposta cita 5 e conta os demais; o resumo não cita nenhum", () => {
   fixarAgora("2026-12-18T08:00:00-03:00");
   const lista = Array.from({ length: 7 }, (_, i) => ({ digitos: P1, apelido: "C" + i, desde: "2026-12-15" }));
-  const t = m.msgResumoDiario({ datajudSemResposta: lista });
-  assert.equal((t.match(/não respondeu sobre o processo/g) || []).length, 5);
-  assert.match(t, /O mesmo vale para mais 2 processos\./);
-  assert.match(m.msgStatus({ datajudSemResposta: lista.slice(0, 1) }), /não respondeu sobre o processo/);
-  for (const linha of t.split("\n")) assert.doesNotMatch(linha, /\u2014|\u2013/);
+  const st = m.msgStatus({ datajudSemResposta: lista });
+  assert.equal((st.match(/não respondeu sobre o processo/g) || []).length, 5);
+  assert.match(st, /O mesmo vale para mais 2 processos\./);
+  assert.doesNotMatch(m.msgResumoDiario({ datajudSemResposta: lista }), /não respondeu sobre o processo/);
+  for (const linha of st.split("\n")) assert.doesNotMatch(linha, /\u2014|\u2013/);
 });
 
 // ---------------------------------------------------------------------------
 // Cadastro
 // ---------------------------------------------------------------------------
 
-test("cadastro pelo painel com DataJud lento: entra aguardando, mensagem diz que o DataJud está lento e conta o 1º dia", async () => {
+test("cadastro pelo painel com DataJud lento: a resposta sai pelo DJEN; o DataJud fica aguardando e conta o 1º dia, sem aviso", async () => {
   await preparar();
   servidor({ status: 504, texto: "x" });
   const r = await rotinas.adicionarProcesso(P1, "Caso");
   assert.equal(r.ok, true);
-  assert.equal(r.consultado, false);
-  assert.match(r.mensagem, /aguardando a primeira consulta/);
-  assert.match(r.mensagem, /lento ou sobrecarregado/);
-  assert.match(r.mensagem, /tenta de novo sozinho nas próximas horas/);
+  assert.match(r.mensagem, /Processo incluído\. Ainda sem publicação no DJEN/);
+  assert.match(r.mensagem, /linha do tempo do DataJud chega depois/);
+  const res = await r.consultaDatajud;
+  assert.deepEqual(res.naoLocalizados, []);
   const p = (await armazem.ler("processos"))[0];
+  assert.ok(p.djenSemeadoEm);
   assert.match(p.situacao, /^Aguardando primeira consulta/);
   assert.equal(p.diasSemResposta, 1);
+  assert.equal(chromeFalso.notificacoes.length, 0, "DataJud lento não vira notificação");
 });
 
-test("menu de contexto: processo que o DataJud não tem gera segunda notificação, com o botão Parar de acompanhar", async () => {
+test("menu de contexto: sem registro no DataJud e sem publicação no DJEN, segunda notificação com o botão Parar de acompanhar", async () => {
   await preparar();
   servidor({ status: 200, json: fixtureJson("datajud_vazio.json") });
   const r = await ctxMenu.tratarCliqueContexto({ menuItemId: ctxMenu.ID_MENU, selectionText: CNJ1 });
@@ -247,8 +247,25 @@ test("menu de contexto: processo que o DataJud não tem gera segunda notificaç�
   const res = await r.consulta;
   assert.deepEqual(res.naoLocalizados, [P1]);
   const n = chromeFalso.notificacoes.at(-1);
-  assert.match(n.opcoes.title, /não encontrado no DataJud/);
-  assert.match(n.opcoes.message, /Confira o número/);
+  assert.match(n.opcoes.title, /confira o número do processo/);
+  assert.match(n.opcoes.message, /Nem o DataJud nem o DJEN têm registro dele/);
   assert.ok(n.opcoes.buttons && n.opcoes.buttons.length === 1, "botão Parar de acompanhar");
   assert.equal(n.id, "ctx-proc-" + P1, "o botão remove pelo mesmo id da inclusão");
+});
+
+test("menu de contexto: sem registro no DataJud mas com publicação no DJEN, nenhum aviso de número errado", async () => {
+  await preparar();
+  instalarFetchFalso([
+    { url: /api-publica\.datajud/, resposta: { status: 200, json: fixtureJson("datajud_vazio.json") } },
+    regraDjen({ [P1]: [itemDjenSintetico(700000001, "2026-12-10", { processo: P1 })] }, []),
+    { url: /api\.telegram\.org/, resposta: { status: 200, json: { ok: true, result: [] } } }
+  ]);
+  const r = await ctxMenu.tratarCliqueContexto({ menuItemId: ctxMenu.ID_MENU, selectionText: CNJ1 });
+  const res = await r.consulta;
+  assert.deepEqual(res.naoLocalizados, []);
+  assert.equal(res.semeados, 1);
+  assert.ok(!chromeFalso.notificacoes.some((n) => /confira o número/i.test(n.opcoes.title)));
+  const p = (await armazem.ler("processos"))[0];
+  assert.equal(p.djenTotal, 1);
+  assert.equal(p.situacao, rotinas.SITUACAO_NAO_LOCALIZADO || p.situacao);
 });

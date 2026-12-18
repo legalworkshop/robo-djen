@@ -216,3 +216,69 @@ export function soltarFetchFalso() { if (fetchOriginal !== null) { globalThis.fe
 export function fixarAgora(iso) { globalThis.__agoraFixa = iso; }
 /** Volta ao relógio real. */
 export function soltarAgora() { delete globalThis.__agoraFixa; }
+
+// ---------------------------------------------------------------------------
+// DJEN por número de processo (1.1.0): itens sintéticos, sem dado real
+// ---------------------------------------------------------------------------
+
+/**
+ * Item cru do DJEN, sintético, no formato da API. extra: { processo (20 dígitos), tribunal, tipo,
+ * orgao, texto, oab: "123456/SP" (destinatária) }.
+ */
+export function itemDjenSintetico(id, data, extra) {
+  const e = extra || {};
+  const d = e.processo || "00043214020218260100";
+  const mascara = d.slice(0, 7) + "-" + d.slice(7, 9) + "." + d.slice(9, 13) + "." + d.slice(13, 14) + "." + d.slice(14, 16) + "." + d.slice(16);
+  const advs = [];
+  if (e.oab) {
+    const [numero, uf] = String(e.oab).split("/");
+    advs.push({ id: Number(id) * 10, comunicacao_id: Number(id), advogado: { id: 1, nome: "ADVOGADO FICTICIO", numero_oab: numero, uf_oab: uf } });
+  }
+  return {
+    id: Number(id), data_disponibilizacao: data, siglaTribunal: e.tribunal || "TJSP",
+    tipoComunicacao: e.tipo || "Intimação", nomeOrgao: e.orgao || "1ª Vara Cível de Cidade Exemplo",
+    texto: e.texto || "Texto sintético da publicação " + id + ".", numero_processo: d,
+    numeroprocessocommascara: mascara, nomeClasse: "PROCEDIMENTO COMUM CÍVEL",
+    hash: "hashSintetico" + String(id).padStart(19, "0"), destinatarioadvogados: advs
+  };
+}
+
+/** Resposta da API do DJEN com os itens dados, mais recente primeiro (como a API devolve). */
+export function respostaDjenSintetica(itens, cabecalhos) {
+  const lista = (itens || []).slice().sort((a, b) => (a.data_disponibilizacao < b.data_disponibilizacao ? 1 : a.data_disponibilizacao > b.data_disponibilizacao ? -1 : b.id - a.id));
+  return { status: 200, json: { status: "success", message: "", count: lista.length, items: lista }, cabecalhos: cabecalhos || { "X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "19" } };
+}
+
+/**
+ * Regra de fetch falso do DJEN que responde pela consulta: por número de processo, os itens de
+ * porProcesso[digitos] (filtrados pelas datas da URL, quando houver); pela OAB, os de porOab.
+ * Conta as chamadas em contador.processo e contador.oab.
+ */
+export function regraDjen(porProcesso, porOab, contador) {
+  const c = contador || {};
+  c.processo = c.processo || 0;
+  c.oab = c.oab || 0;
+  return {
+    url: "comunicaapi.pje.jus.br/api/v1/comunicacao?",
+    resposta: (url) => {
+      const u = new URL(url);
+      const ini = u.searchParams.get("dataDisponibilizacaoInicio") || "";
+      const fim = u.searchParams.get("dataDisponibilizacaoFim") || "9999";
+      const noPeriodo = (it) => (!ini || it.data_disponibilizacao >= ini) && it.data_disponibilizacao <= fim;
+      const pagina = Number(u.searchParams.get("pagina") || 1);
+      const tamanho = Number(u.searchParams.get("itensPorPagina") || 100);
+      const fatiar = (lista) => {
+        const r = respostaDjenSintetica(lista);
+        r.json.items = r.json.items.slice((pagina - 1) * tamanho, pagina * tamanho);
+        return r;
+      };
+      const numero = u.searchParams.get("numeroProcesso");
+      if (numero) {
+        c.processo++;
+        return fatiar(((porProcesso || {})[numero] || []).filter(noPeriodo));
+      }
+      c.oab++;
+      return fatiar((typeof porOab === "function" ? porOab(u) : (porOab || [])).filter(noPeriodo));
+    }
+  };
+}

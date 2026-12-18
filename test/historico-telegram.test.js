@@ -351,10 +351,12 @@ test("linha do tempo: sem guardado, manda abrir a página Histórico da extensã
   chrome.dados.processos = [{ digitos: P1, apelido: "Caso Ana", ativo: true, tribunal: "TJSP", situacao: "OK" }];
   const t = await conversar([toque("p:ver:" + P1, 42), toque("p:lt:" + P1, 42)], { base: [] });
   assert.ok(dadosDosBotoes(t.editadas[0].botoes).includes("p:lt:" + P1));
-  assert.equal(rotulosDosBotoes(t.editadas[0].botoes)[0], "Linha do tempo");
+  assert.deepEqual(rotulosDosBotoes(t.editadas[0].botoes).slice(0, 2), ["Publicações", "Linha do tempo"]);
   const tela = t.editadas.at(-1);
   assert.match(tela.texto, /Ainda não há linha do tempo guardada/);
   assert.match(tela.texto, /página Histórico/);
+  assert.match(tela.texto, /aba Processos/);
+  assert.match(tela.texto, /uma vez por dia/);
   assert.match(tela.texto, /cerca de um minuto/);
   assert.deepEqual(dadosDosBotoes(tela.botoes), ["p:ver:" + P1, "m:menu"]);
   assert.equal(chrome.dados.andamentos, undefined);
@@ -394,14 +396,14 @@ test("menu fixo: /historico depois de processos, e a versão nova regrava a list
   const nomes = m.COMANDOS_MENU.map((x) => x.command);
   assert.equal(nomes.indexOf("historico"), nomes.indexOf("processos") + 1);
   assert.ok(nomes.every((x) => /^[a-z0-9_]{1,32}$/.test(x)));
-  assert.equal(m.VERSAO, "1.0.0");
+  assert.equal(m.VERSAO, "1.1.0");
   configurar({ comandosVersao: "0.2.1:meu_bot" });
   rotinas.ajustes.escutaMaxMs = 0;
   const t = ligar([[], []], { base: [] });
   await rotinas.rotinaComandos();
   assert.equal(t.comandos.length, 1);
   assert.ok(t.comandos[0].some((x) => x.command === "historico"));
-  assert.equal(chrome.dados.config.comandosVersao, "1.0.0:meu_bot");
+  assert.equal(chrome.dados.config.comandosVersao, "1.1.0:meu_bot");
 });
 
 test("textos do histórico: sem travessão, sem emoji; os do DataJud sem intimação nem prazo", () => {

@@ -58,26 +58,25 @@ test("msgPublicacaoBotoes: certidão e consulta; sem certidão, só a consulta",
   assert.equal(m.msgPublicacaoBotoes(pub({ linkCertidao: "" }))[0].length, 1);
 });
 
-test("msgMovimentos rotula como andamento, nomeia o movimento e mostra a defasagem", () => {
-  const novos = [
-    { dataHora: "2026-08-06T16:23:13.000Z", codigo: 123, nome: "Remessa", complementos: ["outros motivos"], grau: "G1" },
-    { dataHora: "2026-09-28T09:00:00.000Z", codigo: 11010, nome: "Mero expediente", complementos: [] }
-  ];
-  const t = m.msgMovimentos("00043214020218260100", "Caso Exemplo", novos, { classe: "Cível", orgao: "01 VARA", ultimaCarga: "2026-10-09T21:37:22Z" });
-  contem(t, "Caso Exemplo");
+test("msgPublicacao de processo acompanhado: linha com o apelido e nota quando a OAB não é destinatária", () => {
+  const acompanhado = { digitos: "00043214020218260100", apelido: "Caso <Silva>" };
+  const t = m.msgPublicacao(pub({ acompanhado, daMinhaOab: false }));
+  contem(t, "Processo acompanhado: <b>Caso &lt;Silva&gt;</b>");
+  contem(t, "A sua OAB não está entre os destinatários; o robô achou a publicação pelo número do processo.");
   contem(t, "<code>0004321-40.2021.8.26.0100</code>");
-  contem(t, "Remessa (código 123) (1º grau)");
-  contem(t, "06/08/2026");
-  contem(t, "não uma intimação nem um prazo");
-  contem(t, "09/10/2026");
-  contem(t, "semanas ou meses");
-  semTravessao(t, "msgMovimentos");
-  const muitos = [];
-  for (let i = 0; i < 14; i++) muitos.push({ dataHora: "2026-09-10T10:00:00Z", codigo: 100 + i, nome: "Mov " + i, complementos: [] });
-  const t2 = m.msgMovimentos("0004321-40.2021.8.26.0100", "", muitos, {});
-  contem(t2, "Mov 9 (código 109)");
-  naoContem(t2, "Mov 10 (código 110)");
-  contem(t2, "e mais 4 andamentos");
+  semTravessao(t, "acompanhado");
+  // Pela OAB e acompanhado: a linha do processo sai, a nota não.
+  const ambos = m.msgPublicacao(pub({ acompanhado, daMinhaOab: true }));
+  contem(ambos, "Processo acompanhado:");
+  naoContem(ambos, "não está entre os destinatários");
+  // Sem apelido, o nome é o número.
+  contem(m.msgPublicacao(pub({ acompanhado: { digitos: "00043214020218260100", apelido: "" }, daMinhaOab: false })), "Processo acompanhado: <b>0004321-40.2021.8.26.0100</b>");
+  // Só pela OAB, nada muda.
+  naoContem(m.msgPublicacao(pub()), "Processo acompanhado");
+  // Notificação do navegador: a origem vem primeiro.
+  const n = m.notificacaoPublicacao(pub({ acompanhado, daMinhaOab: false }));
+  contem(n.corpo, "Processo acompanhado: Caso <Silva>");
+  contem(n.corpo, "Processo 0004321-40.2021.8.26.0100");
 });
 
 test("msgResumoDiario: dia sem publicação, singular, plural e falha", () => {
@@ -87,11 +86,18 @@ test("msgResumoDiario: dia sem publicação, singular, plural e falha", () => {
     const t = m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), datajud: { em: "2026-12-16T06:10:00.000Z", ok: true, consultados: 12, comNovidade: 0 } });
     contem(t, "Resumo de 16/12/2026");
     contem(t, "consulta feita às 07h12, nenhuma publicação nova");
-    contem(t, "12 processos conferidos, sem andamento novo");
+    // O DataJud saiu do resumo na 1.1.0.
+    naoContem(t, "DataJud");
+    naoContem(t, "andamento");
     contem(t, "é uma ferramenta gratuita da The Legal Workshop");
     semTravessao(t, "resumo");
     contem(m.msgResumoDiario({ djen: Object.assign({ novas: 1 }, base) }), "1 publicação nova avisada");
-    contem(m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), publicacoesHoje: 2 }), "2 publicações novas avisadas");
+    contem(m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), publicacoesHoje: 2 }), "2 publicações novas avisadas.");
+    // Por origem: pela OAB e em processos acompanhados.
+    const porOrigem = m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), publicacoesHoje: 3, publicacoesHojeOab: 2, publicacoesHojeProcesso: 1, processosAcompanhados: 4 });
+    contem(porOrigem, "3 publicações novas avisadas (2 pela OAB, 1 em processos acompanhados).");
+    // Sem processo acompanhado, a origem não aparece.
+    contem(m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), publicacoesHoje: 2, publicacoesHojeOab: 2, publicacoesHojeProcesso: 0, processosAcompanhados: 0 }), "2 publicações novas avisadas.");
     const falha = m.msgResumoDiario({ djen: { em: base.em, ok: false, erro: "HTTP 503" } });
     contem(falha, "a consulta FALHOU às 07h12");
     naoContem(falha, "nenhuma publicação nova");
@@ -100,7 +106,7 @@ test("msgResumoDiario: dia sem publicação, singular, plural e falha", () => {
     contem(velha, "Hoje ainda não houve consulta");
     const nenhuma = m.msgResumoDiario({});
     contem(nenhuma, "ainda não fez nenhuma consulta");
-    contem(nenhuma, "ainda sem consulta de andamentos");
+    naoContem(nenhuma, "DataJud");
   } finally {
     soltarAgora();
   }
@@ -136,11 +142,41 @@ test("msgBoasVindas, msgAjuda e msgStatus", () => {
   }
 });
 
-test("mensagens de comando: processo aguardando primeira consulta diz o que acontece", () => {
-  const t = m.msgCmdProcessoAguardando({ cnj: "0004321-40.2021.8.26.0100", apelido: "Caso", ativos: 1, max: 50 });
-  contem(t, "aguardando a primeira consulta");
-  contem(t, "ponto de partida");
-  semTravessao(t, "aguardando");
+test("mensagens de cadastro: com publicação no DJEN, sem publicação e com o DJEN fora", () => {
+  const ultima = { dataDisponibilizacao: "2026-06-24", tipo: "Intimação", orgao: "1ª Vara Cível" };
+  const com = m.msgCmdProcessoAdicionado({ cnj: "0004321-40.2021.8.26.0100", apelido: "Caso", ativos: 1, max: 50, djen: { ok: true, total: 13, ultima } });
+  contem(com, "No DJEN há 13 publicações dele; a última em 24/06/2026 (Intimação, 1ª Vara Cível).");
+  contem(com, "Elas ficaram marcadas como vistas");
+  contem(com, "não gera aviso");
+  semTravessao(com, "adicionado");
+  const um = m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50, djen: { ok: true, total: 1, ultima } });
+  contem(um, "No DJEN há 1 publicação dele");
+  contem(um, "Ela ficou marcada como vista");
+  contem(m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50, djen: { ok: true, total: 0, ultima: null } }), "Ainda sem publicação no DJEN.");
+  contem(m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50, djen: { ok: false } }), "O DJEN não respondeu agora.");
+  // Painel e configurações: o mesmo conteúdo em texto simples.
+  const tela = m.textoCadastroDjen({ ok: true, total: 2, ultima }, false);
+  contem(tela, "Processo incluído. No DJEN há 2 publicações dele; a última em 24/06/2026 (Intimação, 1ª Vara Cível).");
+  naoContem(tela, "<");
+  contem(m.textoCadastroDjen({ ok: true, total: 0 }, true), "Processo voltou à lista de acompanhados. Ainda sem publicação no DJEN.");
+  // Número possivelmente errado: só quando o DataJud e o DJEN não têm o processo.
+  const nao = m.msgCmdProcessoNaoLocalizado({ cnj: "0004321-40.2021.8.26.0100", apelido: "" });
+  contem(nao, "e o DJEN não tem publicação dele");
+  contem(nao, "Parar de acompanhar");
+});
+
+test("tela Publicações do processo no Telegram: 5 mais recentes, total, vazio e ressalva", () => {
+  const itens = Array.from({ length: 6 }, (_, i) => ({ id: String(i), data: "2026-12-0" + (6 - i), tribunal: "TJSP", tipo: "Intimação", orgao: "1ª Vara" }));
+  const t = m.msgTelaPublicacoesProcesso({ cnj: "0004321-40.2021.8.26.0100", apelido: "Caso", itens, total: 13, maximo: 5 });
+  contem(t, "As 5 mais recentes no DJEN, de 13.");
+  contem(t, "<b>1.</b> 06/12/2026 · TJSP · Intimação · 1ª Vara");
+  contem(t, "<b>5.</b> 02/12/2026");
+  naoContem(t, "<b>6.</b>");
+  contem(m.msgTelaPublicacoesProcesso({ cnj: "x", itens: [], total: 0 }), "O DJEN não tem publicação deste processo.");
+  const erro = m.msgTelaPublicacoesProcesso({ cnj: "x", itens: itens.slice(0, 2), total: null, erro: "O DJEN não respondeu (HTTP 503)." });
+  contem(erro, "Da mais recente para a mais antiga.");
+  contem(erro, "confira direto no DJEN");
+  semTravessao(t, "tela publicações");
 });
 
 test("notificação do navegador: título curto e corpo com o processo", () => {
@@ -163,10 +199,14 @@ test("nenhuma mensagem promete evitar perda de prazo nem usa travessão ou emoji
   try {
     const todas = [
       m.msgPublicacao(pub()), m.msgBoasVindas(), m.msgAjuda(), m.msgStatus({}), m.msgResumoDiario({}),
-      m.msgFalhaDjen("x"), m.msgMovimentos("0004321-40.2021.8.26.0100", "", [], {}),
+      m.msgFalhaDjen("x"),
       m.msgCmdPausado(), m.msgCmdRetomado({ desde: "2026-12-10" }), m.msgCmdCnjInvalido(),
-      m.msgEstranho(), m.msgNaoConectado(), m.msgCmdProcessoAguardando({ cnj: "x", ativos: 1, max: 50 }),
-      m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50 }), m.msgCmdAgoraResumo({ ok: false, dias: 7, erro: "e" })
+      m.msgEstranho(), m.msgNaoConectado(), m.msgCmdProcessoNaoLocalizado({ cnj: "x" }),
+      m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50 }), m.msgCmdAgoraResumo({ ok: false, dias: 7, erro: "e" }),
+      m.msgPublicacao(pub({ acompanhado: { digitos: "00043214020218260100", apelido: "Caso" }, daMinhaOab: false })),
+      m.msgTelaPublicacoesProcesso({ cnj: "x", itens: [], erro: "e" }), m.textoCadastroDjen({ ok: true, total: 0 }),
+      m.msgTelaProcesso({ digitos: "00043214020218260100", djenUltima: { data: "2026-12-10", tipo: "Intimação" } }),
+      m.msgTelaProcessosVazia(), m.msgColadosNaoLocalizados(["0004321-40.2021.8.26.0100"])
     ].join("\n");
     assert.ok(!/não perca (o )?prazo|nunca perca|garant/i.test(todas), "promessa indevida");
     semTravessao(todas, "todas");

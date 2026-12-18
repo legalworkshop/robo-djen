@@ -22,7 +22,7 @@
   <div class="abertura-cfg">
     <div class="coluna">
       <h2>histórico.</h2>
-      <p class="lede">As publicações do DJEN em nome da sua OAB, <span class="forte">da mais recente para a mais antiga, até 2020</span>, e a linha do tempo dos processos que você acompanha, pelo DataJud.</p>
+      <p class="lede">As publicações do DJEN em nome da sua OAB e as dos processos que você acompanha, <span class="forte">da mais recente para a mais antiga, até 2020</span>. Na aba Processos, cada processo acompanhado com as publicações dele e a linha do tempo do DataJud.</p>
     </div>
     <figure class="figura escuro">
       <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
@@ -40,7 +40,7 @@
 
   <div class="abas" id="abas" role="tablist" aria-label="O que ver">
     <button type="button" role="tab" id="abaPublicacoes" aria-selected="true" aria-controls="painelPublicacoes">Publicações</button>
-    <button type="button" role="tab" id="abaAndamentos" aria-selected="false" aria-controls="painelAndamentos" tabindex="-1">Andamentos</button>
+    <button type="button" role="tab" id="abaProcessos" aria-selected="false" aria-controls="painelProcessos" tabindex="-1">Processos</button>
   </div>
 
   <!-- ======== Publicações do DJEN ======== -->
@@ -52,6 +52,14 @@
         <span class="faixa-pagina" id="faixaPagina"></span>
       </div>
       <div class="filtros">
+        <div id="campoOrigem" hidden>
+          <label for="filtroOrigem">Origem</label>
+          <select id="filtroOrigem">
+            <option value="">Todas as origens</option>
+            <option value="oab">Minha OAB</option>
+            <option value="processos">Processos acompanhados</option>
+          </select>
+        </div>
         <div id="campoOab" hidden>
           <label for="filtroOab">OAB</label>
           <select id="filtroOab"><option value="">Todas as OABs</option></select>
@@ -80,20 +88,20 @@
         <span class="espaco"></span>
         <button type="button" id="btnAntigas" disabled>Mais antigas</button>
       </nav>
-      <p class="nota">Antes de 2025 a cobertura do DJEN é parcial, porque os tribunais aderiram a ele aos poucos. Para esse período, confira também o diário do próprio tribunal. As publicações do histórico não geram aviso no Telegram nem no navegador.</p>
+      <p class="nota">Antes de 2025 a cobertura do DJEN é parcial, porque os tribunais aderiram a ele aos poucos. Para esse período, confira também o diário do próprio tribunal. As publicações do histórico não geram aviso no Telegram nem no navegador; os avisos saem só das publicações novas.</p>
     </div>
   </section>
 
-  <!-- ======== Andamentos pelo DataJud ======== -->
-  <section class="aba-conteudo" id="painelAndamentos" role="tabpanel" aria-labelledby="abaAndamentos" hidden>
+  <!-- ======== Processos acompanhados: DJEN pelo número e linha do tempo do DataJud ======== -->
+  <section class="aba-conteudo" id="painelProcessos" role="tabpanel" aria-labelledby="abaProcessos" hidden>
     <aside class="lateral">
-      <span class="rotulo-lateral">Pelo DataJud</span>
-      <p class="texto-lateral">A linha do tempo vem do DataJud, do CNJ: são os andamentos do processo, que chegam com semanas ou meses de atraso, conforme o tribunal. Para prazo, vale a publicação no DJEN.</p>
+      <span class="rotulo-lateral">Pelo número</span>
+      <p class="texto-lateral">As publicações vêm do DJEN, pelo número do processo, com ou sem a sua OAB, e o robô avisa cada nova. A linha do tempo vem do DataJud, do CNJ: são os andamentos do processo, que chegam com semanas ou meses de atraso e ficam só para consulta. Para prazo, vale a publicação no DJEN.</p>
     </aside>
 
     <div class="principal">
       <h3 class="primeiro">Processos acompanhados.</h3>
-      <ul class="processos" id="listaAndamentos"></ul>
+      <ul class="processos" id="listaProcessos"></ul>
 
       <h3>Consultar outro processo.</h3>
       <p class="suave">Veja a linha do tempo de um número sem passar a acompanhá-lo.</p>

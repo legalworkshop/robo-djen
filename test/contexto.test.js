@@ -162,16 +162,18 @@ test("um CNJ já acompanhado: notificação com Parar de acompanhar; o clique re
   assert.equal((await ctx.tratarBotaoNotificacao(n.id, 0)).feito, false);
 });
 
-test("vários CNJ: um aviso só com a contagem; tribunal fora do DataJud e dígito errado contados", async () => {
+test("vários CNJ: um aviso só com a contagem; tribunal fora do DataJud entra, dígito errado contado", async () => {
   chromeFalso.dados.processos = [{ digitos: P2, ativo: true }];
   const r = await clique([CNJ1, P2, SEM_TRIBUNAL, "0004321-40.2021.8.26.0101"].join(" ; "));
-  assert.deepEqual(r.contagem, { incluidos: 1, retomados: 0, ja: 1, tribunal: 1, limite: 0, invalidos: 1, ignorados: 0 });
+  // 1.1.0: o DJEN é a fonte principal, então o tribunal sem índice no DataJud também entra.
+  assert.deepEqual(r.contagem, { incluidos: 2, retomados: 0, ja: 1, limite: 0, invalidos: 1, ignorados: 0 });
   assert.equal(chromeFalso.notificacoes.length, 1);
   const n = ultimaNotificacao();
   assert.equal(n.id, "ctx-lote");
-  assert.match(n.opcoes.title, /1 processo incluído/);
+  assert.match(n.opcoes.title, /2 processos incluídos/);
   assert.match(n.opcoes.message, /1 já estava na lista/);
-  assert.match(n.opcoes.message, /tribunal não está no DataJud/);
+  assert.doesNotMatch(n.opcoes.message, /tribunal não está no DataJud/);
+  assert.equal(chromeFalso.dados.processos.find((p) => p.digitos === SEM_TRIBUNAL).situacao, rotinas.SITUACAO_SEM_DATAJUD);
   assert.match(n.opcoes.message, /dígito verificador errado/);
   await r.consulta;
 });
@@ -186,9 +188,10 @@ test("limite de processos e número inválido: as mesmas mensagens de erro das t
   const inv = await clique("0004321-40.2021.8.26.0101");
   assert.equal(inv.tipo, "invalido");
   assert.match(ultimaNotificacao().opcoes.message, /Número de processo inválido/);
+  // Tribunal sem índice no DataJud não é mais motivo de recusa: aqui só o limite recusa.
   const trib = await clique(SEM_TRIBUNAL);
   assert.equal(trib.resultado, "recusado");
-  assert.match(ultimaNotificacao().opcoes.message, /não é coberto pelo DataJud/);
+  assert.match(ultimaNotificacao().opcoes.message, /O limite é de 50 processos/);
 });
 
 test("a resposta sai mesmo com a notificação do navegador desligada, e o clique nela não abre aba", async () => {

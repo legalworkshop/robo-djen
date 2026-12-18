@@ -213,3 +213,12 @@ test("VIVO: DJEN real, OAB de VIVO_OAB nos últimos 60 dias", { skip: !(VIVO && 
   assert.ok(p.id && p.hash && /^\d{4}-\d{2}-\d{2}$/.test(p.dataDisponibilizacao));
   assert.ok(p.linkCertidao.includes("/certidao"));
 });
+
+test("VIVO: DJEN real, todas as publicações do processo de VIVO_PROCESSO pelo número", { skip: !(VIVO && process.env.VIVO_PROCESSO) && "defina VIVO=1 e VIVO_PROCESSO" }, async () => {
+  const r = await D.buscarPorProcesso(process.env.VIVO_PROCESSO);
+  assert.ok(r.ok, "consulta deveria dar certo: " + r.erro);
+  assert.ok(Number.isFinite(r.total), "a API devolve o count");
+  assert.equal(r.itens.length, Math.min(r.total, 100));
+  for (let i = 1; i < r.itens.length; i++) assert.ok(r.itens[i - 1].dataDisponibilizacao >= r.itens[i].dataDisponibilizacao, "mais recente primeiro");
+  assert.ok(r.restante === null || Number.isFinite(r.restante));
+});

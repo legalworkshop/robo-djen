@@ -1,14 +1,16 @@
 // Página de histórico: publicações do DJEN, 10 por página, da mais recente para a mais antiga (até
-// 2020), e a linha do tempo dos processos pelo DataJud. Contrato: desenho/contrato-historico.md,
-// seção 2.
+// 2020), com filtro de origem (minha OAB, processos acompanhados), e a aba Processos: por processo
+// acompanhado, as publicações do DJEN pelo número e a linha do tempo do DataJud. Contratos:
+// desenho/contrato-historico.md, seção 2, e desenho/contrato-processo-djen.md, seção 2.
 //
-// A página chama o motor (lib/historico.js) direto. Só o motor grava as chaves historico e
-// andamentos; a página só lê processos e config. Quando o CNJ troca a chave do DataJud, a nova vai
+// A página chama os motores (lib/historico.js e lib/processoDjen.js) direto. Só eles gravam as chaves
+// historico, andamentos e processosDjen; a página só lê processos e config. Quando o CNJ troca a chave do DataJud, a nova vai
 // ao service worker por mudarConfig, porque config só é gravada por ele.
 // O DataJud dá andamento, nunca intimação nem prazo.
 import { agora, grauTexto } from './lib/util.js';
 import * as armazem from './lib/armazem.js';
 import * as H from './lib/historico.js';
+import * as PD from './lib/processoDjen.js';
 import { DJEN_URL } from './lib/mensagens.js';
 import * as T from './telas-util.js';
 
@@ -16,6 +18,8 @@ const $ = (id) => document.getElementById(id);
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
   'setembro', 'outubro', 'novembro', 'dezembro'];
 const ANDAMENTOS_VISIVEIS = 20;
+/** Publicações do processo à vista antes do "Mostrar mais". */
+const PUBLICACOES_VISIVEIS = 5;
 const PISO_BR = T.dataBr(H.PISO);
 
 /* ---------------- utilidades de tela ---------------- */
@@ -66,24 +70,24 @@ function diaBr(instante) {
 
 /* ---------------- abas ---------------- */
 
-let andamentosDesenhados = false;
+let processosDesenhados = false;
 
 function abrirAba(nome, focar) {
-  const pub = nome !== 'andamentos';
+  const pub = nome !== 'processos';
   const a = $('abaPublicacoes');
-  const b = $('abaAndamentos');
+  const b = $('abaProcessos');
   a.setAttribute('aria-selected', pub ? 'true' : 'false');
   b.setAttribute('aria-selected', pub ? 'false' : 'true');
   a.tabIndex = pub ? 0 : -1;
   b.tabIndex = pub ? -1 : 0;
   $('painelPublicacoes').hidden = !pub;
-  $('painelAndamentos').hidden = pub;
+  $('painelProcessos').hidden = pub;
   if (focar) (pub ? a : b).focus();
-  if (history.replaceState) history.replaceState(null, '', pub ? '#publicacoes' : '#andamentos');
-  if (!pub && !andamentosDesenhados) {
-    andamentosDesenhados = true;
-    desenharAndamentos().catch(() => {
-      const ul = $('listaAndamentos');
+  if (history.replaceState) history.replaceState(null, '', pub ? '#publicacoes' : '#processos');
+  if (!pub && !processosDesenhados) {
+    processosDesenhados = true;
+    desenharProcessos().catch(() => {
+      const ul = $('listaProcessos');
       ul.textContent = '';
       ul.appendChild(el('li', 'vazio', 'Não consegui ler os processos guardados. Recarregue a página.'));
     });
@@ -94,12 +98,12 @@ function teclaNasAbas(e) {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   e.preventDefault();
   const naPublicacao = $('abaPublicacoes').getAttribute('aria-selected') === 'true';
-  abrirAba(naPublicacao ? 'andamentos' : 'publicacoes', true);
+  abrirAba(naPublicacao ? 'processos' : 'publicacoes', true);
 }
 
 /* ---------------- publicações ---------------- */
 
-const pub = { pagina: 0, filtro: { oab: '', tribunal: '', tipo: '' }, pedido: 0, carregando: false, ultima: null };
+const pub = { pagina: 0, filtro: { oab: '', tribunal: '', tipo: '', origem: '' }, pedido: 0, carregando: false, ultima: null };
 
 function textoBusca(b) {
   if (b.sentido === 'recentes') return `Buscando no DJEN as publicações novas desde ${T.dataBr(b.ini)}...`;
@@ -110,6 +114,8 @@ function textoBusca(b) {
     : `Buscando no DJEN publicações de ${ate}...`;
 }
 
+const FILTROS = ['filtroOrigem', 'filtroOab', 'filtroTribunal', 'filtroTipo'];
+
 function travarNavegacao(travar, r) {
   pub.carregando = travar;
   const recentes = $('btnRecentes');
@@ -117,18 +123,19 @@ function travarNavegacao(travar, r) {
   if (travar) {
     recentes.disabled = true;
     antigas.disabled = true;
-    for (const s of ['filtroOab', 'filtroTribunal', 'filtroTipo']) $(s).disabled = true;
+    for (const s of FILTROS) $(s).disabled = true;
     return;
   }
   recentes.disabled = !(r && r.temMaisRecentes);
   antigas.disabled = !(r && r.temMaisAntigas);
-  for (const s of ['filtroOab', 'filtroTribunal', 'filtroTipo']) $(s).disabled = false;
+  for (const s of FILTROS) $(s).disabled = false;
 }
 
 /** Recorte em palavras, para as frases de fim e de vazio. */
 function recorteEmPalavras() {
   const f = pub.filtro;
   if (f.tribunal || f.tipo) return 'com este filtro';
+  if (f.origem === 'processos') return 'guardada dos processos acompanhados';
   if (f.oab) return `para a OAB ${f.oab}`;
   return opcoesOab.length > 1 ? 'para as suas OABs' : 'para esta OAB';
 }
@@ -158,6 +165,9 @@ function itemPublicacao(it) {
   } else {
     if (it.trecho) aberto.appendChild(el('div', 'pub-texto', it.trecho));
     aberto.appendChild(el('p', 'suave', 'O texto inteiro desta publicação não ficou guardado neste computador. Leia na certidão ou no DJEN.'));
+  }
+  if (it.acompanhado && it.daMinhaOab === false) {
+    aberto.appendChild(el('p', 'suave', 'A sua OAB não está entre os destinatários; o robô achou esta publicação pelo número do processo acompanhado.'));
   }
   if (it.avisadoEm) aberto.appendChild(el('p', 'suave', `O robô avisou esta publicação em ${diaBr(it.avisadoEm)}.`));
   const acoes = el('div', 'acoes');
@@ -228,7 +238,13 @@ function desenharPagina(r) {
   fim.textContent = '';
   if (r.fim && !r.temMaisAntigas && !(r.erro && !itens.length)) {
     const recorte = recorteEmPalavras();
-    if (r.total === 0) {
+    if (r.porProcesso) {
+      // Cache por processo: as mais recentes de cada um, sem busca para trás.
+      fim.appendChild(el('strong', '', r.total === 0 ? 'Nenhuma publicação.' : 'Fim da lista.'));
+      fim.appendChild(document.createTextNode(r.total === 0
+        ? ' Não há publicação guardada dos processos acompanhados. A lista de cada um fica na aba Processos.'
+        : ` Ficam guardadas as ${armazem.LIMITES.processosDjen.itens} mais recentes de cada processo acompanhado; as anteriores, consulte direto no DJEN.`));
+    } else if (r.total === 0) {
       fim.appendChild(el('strong', '', 'Nenhuma publicação.'));
       fim.appendChild(document.createTextNode(` O DJEN não tem publicação ${recorte} desde ${PISO_BR}.`));
     } else {
@@ -300,18 +316,25 @@ async function atualizarFiltros() {
     return;
   }
   opcoesOab = f.oabs || [];
+  // Filtro de origem só com processo acompanhado e OAB: sem um dos dois, não há o que separar.
+  $('campoOrigem').hidden = !(f.temProcessos && opcoesOab.length);
+  $('filtroOrigem').value = pub.filtro.origem || '';
   preencher($('filtroOab'), opcoesOab, 'Todas as OABs', pub.filtro.oab);
-  $('campoOab').hidden = opcoesOab.length < 2;
+  // Com a origem "processos acompanhados", o filtro de OAB não se aplica.
+  $('campoOab').hidden = opcoesOab.length < 2 || pub.filtro.origem === 'processos';
   preencher($('filtroTribunal'), f.tribunais || [], 'Todos os tribunais', pub.filtro.tribunal);
   preencher($('filtroTipo'), f.tipos || [], 'Todos os tipos', pub.filtro.tipo);
 }
 
 function mudarFiltro() {
-  pub.filtro = { oab: $('filtroOab').value, tribunal: $('filtroTribunal').value, tipo: $('filtroTipo').value };
+  const origem = $('filtroOrigem').value;
+  // OAB e origem "processos" não combinam: a publicação achada só pelo número não tem a sua OAB.
+  if (origem === 'processos') $('filtroOab').value = '';
+  pub.filtro = { origem, oab: $('filtroOab').value, tribunal: $('filtroTribunal').value, tipo: $('filtroTipo').value };
   carregarPagina(0, false);
 }
 
-/* ---------------- andamentos (DataJud) ---------------- */
+/* ---------------- processos: DJEN pelo número e DataJud ---------------- */
 
 let consultandoDatajud = false;
 
@@ -326,9 +349,10 @@ async function opcoesDatajud() {
 
 /** Uma linha sobre o que está guardado, para a lista de processos. */
 function resumoGuardado(lt) {
-  if (!lt || !lt.guardado) return 'Nenhuma linha do tempo guardada ainda. Abra e atualize pelo DataJud.';
-  if (!lt.encontrado) return `Consultado ${T.descreverQuando(lt.consultadoEm, agora())}: o DataJud não localizou o processo.`;
-  let t = `Linha do tempo guardada ${T.descreverQuando(lt.consultadoEm, agora())}: ` +
+  if (lt && lt.semDatajud) return 'O DataJud não cobre este tribunal, então este processo fica sem linha do tempo.';
+  if (!lt || !lt.guardado) return 'DataJud: nenhuma linha do tempo guardada ainda. O robô consulta uma vez por dia.';
+  if (!lt.encontrado) return `DataJud consultado ${T.descreverQuando(lt.consultadoEm, agora())}: não localizou o processo.`;
+  let t = `Linha do tempo do DataJud guardada ${T.descreverQuando(lt.consultadoEm, agora())}: ` +
     plural(lt.movimentos.length, 'andamento', 'andamentos');
   if (lt.ultimaCarga) t += `, dados do tribunal de ${T.dataBr(lt.ultimaCarga)}`;
   return t + '.';
@@ -444,6 +468,74 @@ function desenharLinha(alvo, lt, op) {
   });
 }
 
+/** Uma linha sobre as publicações do processo no DJEN, para a lista de processos. */
+function resumoDjen(p, dados) {
+  const d = T.descreverProcesso(p);
+  const total = dados && dados.total !== null && dados.total !== undefined ? Number(dados.total) : NaN;
+  if (Number.isFinite(total) && total > 0) {
+    return `${d.djen} ${plural(total, 'publicação', 'publicações')} no DJEN pelo número.`;
+  }
+  return d.djen;
+}
+
+/**
+ * Desenha as publicações do processo no DJEN em alvo, com o botão de atualizar pelo DJEN.
+ * op: { aoMudar(dados), erro }
+ */
+function desenharPublicacoesProcesso(alvo, digitos, dados, op) {
+  const { aoMudar, erro } = op || {};
+  alvo.textContent = '';
+  alvo.appendChild(el('span', 'rotulo-bloco', 'Publicações no DJEN'));
+  const itens = (dados && dados.itens) || [];
+  if (!itens.length) {
+    alvo.appendChild(el('p', 'linha-vazia', dados && dados.guardado
+      ? 'O DJEN não tem publicação deste processo. O robô avisa a primeira que sair.'
+      : 'Ainda não há publicações guardadas deste processo. Atualize pelo DJEN para buscar.'));
+  } else {
+    const ul = el('ul', 'publicacoes');
+    itens.forEach((it, i) => {
+      const li = itemPublicacao(it);
+      if (i >= PUBLICACOES_VISIVEIS) li.hidden = true;
+      ul.appendChild(li);
+    });
+    alvo.appendChild(ul);
+    const ocultos = itens.length - PUBLICACOES_VISIVEIS;
+    if (ocultos > 0) {
+      const mais = botao(`Mostrar mais ${plural(ocultos, 'publicação', 'publicações')}`, 'link');
+      mais.addEventListener('click', () => {
+        for (const li of ul.children) li.hidden = false;
+        mais.remove();
+      });
+      alvo.appendChild(mais);
+    }
+    const total = Number(dados.total);
+    if (Number.isFinite(total) && total > itens.length) {
+      alvo.appendChild(el('p', 'suave', `O DJEN tem ${total} publicações deste processo; ficam guardadas as ${itens.length} mais recentes. As anteriores, consulte direto no DJEN.`));
+    }
+  }
+  const falha = el('div', 'msg erro', erro || '');
+  falha.setAttribute('role', 'alert');
+  falha.hidden = !erro;
+  const acoes = el('div', 'acoes');
+  const b = botao('Atualizar pelo DJEN', 'secundario');
+  acoes.appendChild(b);
+  if (dados && dados.consultadoEm) acoes.appendChild(el('span', 'suave', `Consulta ao DJEN ${T.descreverQuando(dados.consultadoEm, agora())}.`));
+  alvo.appendChild(acoes);
+  alvo.appendChild(falha);
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    let r;
+    try {
+      r = await PD.atualizarCache(digitos);
+    } catch (e) {
+      r = { ok: false, erro: 'O DJEN não respondeu. Tente de novo em alguns minutos.' };
+    }
+    const novo = await PD.doProcesso(digitos);
+    desenharPublicacoesProcesso(alvo, digitos, novo, { aoMudar, erro: r.ok ? '' : (r.erro || 'O DJEN não respondeu. Tente de novo em alguns minutos.') });
+    if (typeof aoMudar === 'function') aoMudar(novo);
+  });
+}
+
 async function itemProcesso(p) {
   const d = T.descreverProcesso(p);
   const li = el('li');
@@ -452,27 +544,53 @@ async function itemProcesso(p) {
   const info = el('div', 'proc-info');
   info.hidden = true;
   li.appendChild(info);
+  const linhaDjen = el('p', 'proc-djen', '');
+  li.appendChild(linhaDjen);
   const detalhe = el('p', 'proc-detalhe', '');
   li.appendChild(detalhe);
   const acao = el('div', 'proc-acao');
+  const bPub = botao('Ver as publicações', 'secundario');
+  bPub.setAttribute('aria-expanded', 'false');
   const b = botao('Ver a linha do tempo', 'secundario');
   b.setAttribute('aria-expanded', 'false');
+  acao.appendChild(bPub);
   acao.appendChild(b);
   li.appendChild(acao);
+  const painelPub = el('div', 'bloco-proc');
+  painelPub.hidden = true;
+  li.appendChild(painelPub);
   const painel = el('div', 'linha');
   painel.hidden = true;
   li.appendChild(painel);
 
+  let dados = await PD.doProcesso(p.digitos);
+  linhaDjen.textContent = resumoDjen(p, dados);
   let lt = await H.linhaDoTempo(p.digitos);
   preencherInfo(info, lt);
   detalhe.textContent = resumoGuardado(lt);
+  // Sem índice no DataJud não há linha do tempo para abrir nem atualizar.
+  b.hidden = !!lt.semDatajud;
+
+  const marcarAberto = () => li.classList.toggle('aberto', !painel.hidden || !painelPub.hidden);
+  let pubDesenhado = false;
+  bPub.addEventListener('click', () => {
+    const abrir = bPub.getAttribute('aria-expanded') !== 'true';
+    bPub.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    bPub.textContent = abrir ? 'Fechar as publicações' : 'Ver as publicações';
+    painelPub.hidden = !abrir;
+    marcarAberto();
+    if (abrir && !pubDesenhado) {
+      pubDesenhado = true;
+      desenharPublicacoesProcesso(painelPub, p.digitos, dados, { aoMudar: (novo) => { dados = novo; linhaDjen.textContent = resumoDjen(p, novo); } });
+    }
+  });
   let desenhado = false;
   b.addEventListener('click', () => {
     const abrir = b.getAttribute('aria-expanded') !== 'true';
     b.setAttribute('aria-expanded', abrir ? 'true' : 'false');
     b.textContent = abrir ? 'Fechar a linha do tempo' : 'Ver a linha do tempo';
     painel.hidden = !abrir;
-    li.classList.toggle('aberto', abrir);
+    marcarAberto();
     if (abrir && !desenhado) {
       desenhado = true;
       desenharLinha(painel, lt, { aoMudar: (novo) => { lt = novo; preencherInfo(info, novo); detalhe.textContent = resumoGuardado(novo); } });
@@ -481,12 +599,12 @@ async function itemProcesso(p) {
   return li;
 }
 
-async function desenharAndamentos() {
+async function desenharProcessos() {
   const procs = ((await armazem.ler('processos')) || []).filter((p) => p && p.digitos && p.ativo !== false);
-  const ul = $('listaAndamentos');
+  const ul = $('listaProcessos');
   ul.textContent = '';
   if (!procs.length) {
-    const li = el('li', 'vazio', 'Nenhum processo acompanhado. Para acompanhar um, use as configurações ou mande o número ao seu bot no Telegram. Abaixo, dá para consultar um número sem acompanhar.');
+    const li = el('li', 'vazio', 'Nenhum processo acompanhado. Para acompanhar um, use as configurações ou mande o número ao seu bot no Telegram. Abaixo, dá para consultar a linha do tempo de um número sem acompanhar.');
     ul.appendChild(li);
     return;
   }
@@ -533,15 +651,16 @@ async function consultarAvulso() {
 /* ---------------- início ---------------- */
 
 $('abaPublicacoes').addEventListener('click', () => abrirAba('publicacoes'));
-$('abaAndamentos').addEventListener('click', () => abrirAba('andamentos'));
+$('abaProcessos').addEventListener('click', () => abrirAba('processos'));
 $('abaPublicacoes').addEventListener('keydown', teclaNasAbas);
-$('abaAndamentos').addEventListener('keydown', teclaNasAbas);
+$('abaProcessos').addEventListener('keydown', teclaNasAbas);
 $('btnRecentes').addEventListener('click', () => { if (!pub.carregando && pub.pagina > 0) carregarPagina(pub.pagina - 1, true); });
 $('btnAntigas').addEventListener('click', () => { if (!pub.carregando) carregarPagina(pub.pagina + 1, true); });
 $('btnContinuar').addEventListener('click', () => { if (!pub.carregando) carregarPagina(pub.pagina, false); });
-for (const s of ['filtroOab', 'filtroTribunal', 'filtroTipo']) $(s).addEventListener('change', mudarFiltro);
+for (const s of FILTROS) $(s).addEventListener('change', mudarFiltro);
 $('btnAvulso').addEventListener('click', () => consultarAvulso().catch(() => msg('erroAvulso', 'A consulta não funcionou. Tente de novo em alguns minutos.')));
 $('cnjAvulso').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnAvulso').click(); });
 
-abrirAba(location.hash === '#andamentos' ? 'andamentos' : 'publicacoes');
+// '#andamentos' é o endereço da aba até a 1.0.0 (botões do Telegram e atalhos antigos).
+abrirAba(location.hash === '#processos' || location.hash === '#andamentos' ? 'processos' : 'publicacoes');
 atualizarFiltros().finally(() => carregarPagina(0, false));

@@ -21,6 +21,9 @@
  *     Telegram recusava (não se repetem)
  *   ultimaLacuna: { de, ate, em } período que ficou fora da busca, até o advogado dispensar
  *   ultimaDjenOk, ultimoAlertaFalha, resumoEnviadoEm (data "AAAA-MM-DD")
+ *   djenProcessosFaltam, djenProcessosIni: processos acompanhados deixados para o lote seguinte e a
+ *     janela em que a rodada começou; djenLoteSemProgresso: rodadas seguidas em que o lote ficou
+ *     para depois sem consultar nenhum processo (LOTES_SEM_PROGRESSO_FALHA)
  *   datajud: { em, ok, consultados, comNovidade, falhas, erro, cursor, cicloDia, parou, repescagemEm }
  *     falhas = processos do ciclo do dia ainda sem resposta (a repescagem desconta os que
  *     responderam depois); erro fica só para o registro: o resumo não fala de falha passageira
@@ -46,6 +49,9 @@ import * as notificar from "./notificar.js";
 import * as djen from "./djen.js";
 import * as datajud from "./datajud.js";
 import * as comandos from "./comandos.js";
+import * as mensagensDoRobo from "./mensagens.js";
+import * as processoDjen from "./processoDjen.js";
+import * as historico from "./historico.js";
 
 const { ler, atualizar, mesclarEstado, registrar } = armazem;
 
@@ -55,8 +61,10 @@ export const SITUACAO_OK = "OK";
 export const SITUACAO_AGUARDANDO = comandos.SITUACAO_AGUARDANDO;
 /** Situação do processo que o DataJud não conhece (ainda): o ciclo diário volta a procurar. */
 export const SITUACAO_NAO_LOCALIZADO = comandos.SITUACAO_NAO_LOCALIZADO;
+/** Situação do processo de tribunal sem índice no DataJud: entra pelo DJEN, e o DataJud nunca é consultado. */
+export const SITUACAO_SEM_DATAJUD = comandos.SITUACAO_SEM_DATAJUD;
 
-export const NOMES_ALARMES = { comandos: "comandos", djen: "djen", datajud: "datajud", resumo: "resumo", recuperacao: "djen-startup" };
+export const NOMES_ALARMES = { comandos: "comandos", djen: "djen", datajud: "datajud", resumo: "resumo", recuperacao: "djen-startup", lote: "djen-lote" };
 
 /** comandos a cada 30 s (mínimo do chrome.alarms desde o Chrome 120). */
 export const PERIODOS_MIN = { comandos: 0.5, djen: 30, datajud: 60, resumo: 30 };
@@ -75,6 +83,19 @@ export const MAX_ENVIOS_POR_RODADA = 60;
 export const MAX_NOTIFICACOES_SOLTAS = 5;
 export const MAX_PENDENTES_PAINEL = 50;
 export const MAX_IDS_MOSTRADOS = 500;
+/** Consultas que ainda cabem na janela do DJEN abaixo das quais a rotina espera a janela se renovar. */
+export const FOLGA_LIMITE_DJEN = 3;
+/** Sem o cabeçalho X-RateLimit-Remaining, pausa longa a cada tantas consultas. */
+export const CHAMADAS_SEM_CABECALHO = 15;
+/**
+ * Rodadas seguidas em que o lote de processos ficou para depois sem consultar nenhum processo
+ * (o DJEN limitando as consultas, ou sem tempo na rodada). A partir daí a rodada conta como falha
+ * do DJEN: alerta pelo caminho de sempre (alertarFalhaDjen, no máximo a cada 6 h) e o lote deixa de
+ * se repetir a cada minuto, voltando ao alarme de 30 min.
+ */
+export const LOTES_SEM_PROGRESSO_FALHA = 5;
+/** Folga de tempo para começar a consulta de mais um processo dentro do prazo da rodada. */
+export const MARGEM_PROCESSO_MS = 35 * 1000;
 export const ALERTA_INTERVALO_MS = 6 * 60 * 60 * 1000;
 export const RECUPERACAO_MS = 12 * 60 * 60 * 1000;
 export const TRAVA_MS = 5 * 60 * 1000;
@@ -98,6 +119,14 @@ export const ajustes = {
   timeoutDatajudMs: 120 * 1000,
   prazoDjenMs: 4.5 * 60 * 1000,
   pausaEnvioMs: 1000,
+  /**
+   * Pausa entre as consultas de processos ao DJEN (X-RateLimit-Limit: 20 por janela; medido em
+   * 18/12/2026, a janela se renova em menos de 30 s). Com o cabeçalho X-RateLimit-Remaining em
+   * FOLGA_LIMITE_DJEN ou menos, ou sem o cabeçalho a cada CHAMADAS_SEM_CABECALHO chamadas, a pausa
+   * é a longa, para a janela se renovar.
+   */
+  pausaDjenMs: 300,
+  esperaLimiteDjenMs: 12 * 1000,
   /**
    * Escuta: duração máxima de uma execução da rotina de comandos (abaixo da TRAVA_MS e dos 5 min
    * por evento do Chrome). 235 s termina antes do disparo do alarme de 30 s que cai nos 240 s, e a
@@ -160,6 +189,7 @@ export async function despachar(nome) {
   switch (nome) {
     case NOMES_ALARMES.comandos: return rotinaComandos();
     case NOMES_ALARMES.djen:
+    case NOMES_ALARMES.lote:
     case NOMES_ALARMES.recuperacao: return rotinaDjen();
     case NOMES_ALARMES.datajud: return rotinaDatajud();
     case NOMES_ALARMES.resumo: return rotinaResumo();
@@ -288,9 +318,19 @@ function pronto(config) { return config.configurado === true; }
 
 /** Uma publicação por linha de histórico avisada hoje. */
 async function publicacoesDeHoje() {
+  return (await contagemDeHoje()).total;
+}
+
+/**
+ * Publicações avisadas hoje, por origem: oab (a OAB do advogado entre as destinatárias; inclui as
+ * avisadas antes da 1.1.0, sem origem gravada) e processo (achadas só pelo número de um processo
+ * acompanhado). → { total, oab, processo }
+ */
+export async function contagemDeHoje() {
   const h = hoje();
-  const lista = await ler("publicacoes");
-  return lista.filter((p) => dataDoInstante(p.avisadoEm) === h).length;
+  const lista = (await ler("publicacoes")).filter((p) => dataDoInstante(p.avisadoEm) === h);
+  const processo = lista.filter((p) => p.origem === "processo").length;
+  return { total: lista.length, oab: lista.length - processo, processo };
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +353,8 @@ export function inicioDaJanelaAtual(agoraData) {
  * Decide se a rotina do DJEN deve consultar agora.
  * → { rodar, motivo }. Roda quando a janela do dia ainda não foi consultada com sucesso, quando a
  * última consulta bem-sucedida tem mais de 12 h (recuperação), quando a última tentativa falhou
- * (nova tentativa a cada 30 min) ou quando sobraram publicações por enviar.
+ * (nova tentativa a cada 30 min), quando sobraram publicações por enviar ou quando a rodada anterior
+ * deixou processos acompanhados para o lote seguinte.
  */
 export function deveConsultarDjen(estado, agoraData) {
   const e = estado || {};
@@ -322,6 +363,7 @@ export function deveConsultarDjen(estado, agoraData) {
   if (!ok) return { rodar: true, motivo: "nunca consultou" };
   if (e.djen && e.djen.pendentes > 0) return { rodar: true, motivo: "publicações pendentes" };
   if (e.djen && e.djen.ok === false) return { rodar: true, motivo: "última tentativa falhou" };
+  if (Array.isArray(e.djenProcessosFaltam) && e.djenProcessosFaltam.length) return { rodar: true, motivo: "processos por consultar" };
   if (ok < inicioDaJanelaAtual(agoraData)) return { rodar: true, motivo: "janela do dia" };
   if (agoraMs - ok > RECUPERACAO_MS) return { rodar: true, motivo: "recuperação" };
   return { rodar: false, motivo: "sem janela nova" };
@@ -406,22 +448,135 @@ export async function rotinaDjen(opcoes) {
     if (!d.rodar) return { ok: true, pulou: true, motivo: d.motivo };
   }
   const oabs = (await ler("oabs")).filter((o) => o.ativa !== false);
-  if (oabs.length === 0) {
-    // Sem OAB não há o que consultar: não é falha nem gera alerta.
+  const processos = (await ler("processos")).filter((p) => p && p.digitos && p.ativo !== false);
+  if (oabs.length === 0 && processos.length === 0) {
+    // Sem OAB nem processo não há o que consultar: não é falha nem gera alerta. Um lote que tinha
+    // ficado para a rodada seguinte não tem mais o que continuar.
+    if (Array.isArray(estadoAntes.djenProcessosFaltam) && estadoAntes.djenProcessosFaltam.length) {
+      await mesclarEstado({ djenProcessosFaltam: [], djenProcessosIni: null });
+    }
     return op.forcar === true
       ? { ok: false, novas: 0, pendentes: 0, erro: "Nenhuma OAB ativa. Cadastre uma OAB nas configurações." }
       : { ok: true, pulou: true, motivo: "sem OAB ativa" };
   }
-  return executar("djen", op.semTrava === true, () => consultarDjen(config, oabs, estadoAntes));
+  return executar("djen", op.semTrava === true, () => consultarDjen(config, oabs, processos, estadoAntes, op));
 }
 
-async function consultarDjen(config, oabs, estadoAntes) {
+/**
+ * A rodada pode ser só a continuação do lote de processos da rodada anterior (sem refazer as OABs):
+ * há processos por consultar, a rodada anterior não falhou, não ficou publicação por enviar e a
+ * janela do dia é a mesma.
+ */
+function ehContinuacao(estado, op) {
+  const e = estado || {};
+  if (op && op.forcar === true) return false;
+  if (!Array.isArray(e.djenProcessosFaltam) || !e.djenProcessosFaltam.length) return false;
+  if (!e.djen || e.djen.ok === false || e.djen.pendentes > 0) return false;
+  return instanteMs(e.ultimaDjenOk) >= inicioDaJanelaAtual();
+}
+
+/** Espera entre consultas de processo: curta, ou longa quando a janela do DJEN está acabando. */
+async function espacarDjen(restante, chamadas) {
+  const longa = (restante !== null && restante !== undefined && restante <= FOLGA_LIMITE_DJEN) ||
+    ((restante === null || restante === undefined) && chamadas > 0 && chamadas % CHAMADAS_SEM_CABECALHO === 0);
+  const ms = longa ? ajustes.esperaLimiteDjenMs : ajustes.pausaDjenMs;
+  if (ms > 0) await (processoDjen.ajustes.dormir || dormir)(ms);
+}
+
+/**
+ * Consulta pelo número cada processo acompanhado (depois das OABs), respeitando o limite da API e
+ * o prazo da rodada. Processo ainda não semeado (cadastro em que o DJEN não respondeu, ou migração
+ * da 1.0.0) é semeado: as publicações que já existem viram vistas, sem aviso. O que não couber no
+ * prazo, ou parar no limite de consultas do DJEN, fica em faltam, para o lote seguinte.
+ * → { faltam (dígitos), erros, semeados, consultados }
+ */
+async function consultarProcessosDjen(processos, ini, dataHoje, prazo, ctx) {
+  const faltam = [];
+  const erros = [];
+  let semeados = 0;
+  let consultados = 0;
+  let chamadas = 0;
+  for (let k = 0; k < processos.length; k++) {
+    const p = processos[k];
+    const resto = () => processos.slice(k).map((x) => x.digitos);
+    if (Date.now() + MARGEM_PROCESSO_MS > prazo) { faltam.push(...resto()); break; }
+    const rotulo = "Processo " + cnjFormatar(p.digitos) + (p.apelido ? " (" + p.apelido + ")" : "");
+    let restante = null;
+    if (!processoDjen.semeado(p)) {
+      let s;
+      // Cadastro que não conseguiu semear (DJEN fora): o que saiu desde o dia do cadastro é avisado,
+      // e só o anterior vira visto. Sem data de cadastro (migração da 1.0.0), tudo vira visto.
+      const avisarDesde = p.djenIncluidoEm ? dataDoInstante(p.djenIncluidoEm) : "";
+      try {
+        s = await processoDjen.semear(p.digitos, { excluir: ctx.excluir, prazoMs: prazo, avisarDesde });
+      } catch (e) {
+        s = { ok: false, erro: msgErro(e), chamadas: 1 };
+      }
+      chamadas += s.chamadas || 1;
+      restante = s.restante;
+      if (!s.ok) {
+        if (s.limitado) { faltam.push(...resto()); break; }
+        erros.push(rotulo + ": " + (s.erro || "o DJEN não respondeu"));
+        if (s.timeout) {
+          erros.push("Os demais processos acompanhados não foram consultados, porque o DJEN não estava respondendo.");
+          break;
+        }
+      } else {
+        semeados++;
+        for (const item of (s.aAvisar || [])) {
+          const id = String(item.id);
+          ctx.doProcesso.set(id, p.digitos);
+          if (!ctx.porId.has(id)) { ctx.porId.add(id); ctx.todas.push(item); }
+        }
+      }
+    } else {
+      let r;
+      try {
+        r = await djen.buscarPorProcesso(p.digitos, ini, dataHoje, { prazoMs: prazo, maxPaginas: 5, dormir: processoDjen.ajustes.dormir });
+      } catch (e) {
+        r = { ok: false, itens: [], erro: msgErro(e), timeout: false };
+      }
+      chamadas += Math.max(1, Math.ceil(((r.itens && r.itens.length) || 0) / 100));
+      restante = r.restante;
+      if (!r.ok && r.limitado) {
+        // O DJEN pediu para esperar: o que veio fica, e o resto vai para o lote seguinte.
+        faltam.push(...resto());
+        break;
+      }
+      if (!r.ok && !r.teto) erros.push(rotulo + ": " + (r.erro || "consulta sem resposta"));
+      else if (r.teto) erros.push(rotulo + ": publicações demais no período; parte pode ter ficado de fora.");
+      for (const item of (r.itens || [])) {
+        const id = String(item.id);
+        ctx.doProcesso.set(id, p.digitos);
+        if (!ctx.porId.has(id)) { ctx.porId.add(id); ctx.todas.push(item); }
+      }
+      try { await processoDjen.registrarConsulta(p.digitos, r.itens || []); } catch (e) { /* o cache é só para o histórico */ }
+      consultados++;
+      if (!r.ok && r.timeout) {
+        erros.push("Os demais processos acompanhados não foram consultados, porque o DJEN não estava respondendo.");
+        break;
+      }
+    }
+    if (k < processos.length - 1) await espacarDjen(restante, chamadas);
+  }
+  return { faltam, erros, semeados, consultados };
+}
+
+async function consultarDjen(config, oabsAtivas, processosAtivos, estadoAntes, op) {
   const prazo = Date.now() + ajustes.prazoDjenMs;
   const erros = [];
   const dataHoje = hoje();
-  const janela = janelaDeBusca(dataHoje, estadoAntes.ultimaDjenOk, estadoAntes.djenBasePendente);
+  const continuacao = ehContinuacao(estadoAntes, op);
+  const oabs = continuacao ? [] : oabsAtivas;
+  const janela = continuacao
+    ? { ini: estadoAntes.djenProcessosIni || janelaDeBusca(dataHoje, estadoAntes.ultimaDjenOk, null).ini, lacuna: null }
+    : janelaDeBusca(dataHoje, estadoAntes.ultimaDjenOk, estadoAntes.djenBasePendente);
   const porId = new Set();
   const todas = [];
+  // id da publicação -> dígitos do processo acompanhado pelo qual ela veio (a origem não depende de
+  // o DJEN trazer o número do processo no mesmo formato).
+  const doProcesso = new Map();
+  let oabSemResposta = false;
 
   for (let i = 0; i < oabs.length; i++) {
     const rotulo = "OAB " + oabs[i].oab + "/" + oabs[i].uf;
@@ -435,6 +590,7 @@ async function consultarDjen(config, oabs, estadoAntes) {
     else if (r.parcial) erros.push(rotulo + ": consulta incompleta, parte das publicações pode ter ficado de fora.");
     if (r.timeout) {
       // O DJEN não respondeu no tempo: as demais OABs provavelmente também não.
+      oabSemResposta = true;
       for (let x = i + 1; x < oabs.length; x++) {
         erros.push("OAB " + oabs[x].oab + "/" + oabs[x].uf + ": não consultada, porque o DJEN não estava respondendo.");
       }
@@ -446,7 +602,35 @@ async function consultarDjen(config, oabs, estadoAntes) {
     }
   }
 
+  // Processos acompanhados, pelo número (contrato-processo-djen.md, seção 1). Na continuação, só os
+  // que a rodada anterior deixou para o lote seguinte e que continuam acompanhados.
+  let lote = { faltam: [], erros: [], semeados: 0, consultados: 0 };
+  const faltavam = new Set((estadoAntes.djenProcessosFaltam || []).map(String));
+  const alvo = continuacao ? processosAtivos.filter((p) => faltavam.has(p.digitos)) : processosAtivos;
+  if (alvo.length && oabSemResposta) {
+    erros.push("Processos acompanhados: não consultados, porque o DJEN não estava respondendo.");
+  } else if (alvo.length) {
+    // Publicação achada pela OAB nesta rodada e ainda não avisada não vira "vista" na semeadura.
+    const avisados = await armazem.idsAvisados();
+    const excluir = new Set([...porId].filter((id) => !avisados.has(id)));
+    lote = await consultarProcessosDjen(alvo, janela.ini, dataHoje, prazo, { porId, todas, excluir, doProcesso });
+    for (const e of lote.erros) erros.push(e);
+  }
+  // Lote que ficou para depois sem consultar nenhum processo: conta; com progresso ou sem lote, zera.
+  const semProgresso = lote.faltam.length > 0 && lote.consultados + lote.semeados === 0
+    ? (Number(estadoAntes.djenLoteSemProgresso) || 0) + 1 : 0;
+  const loteTravado = semProgresso >= LOTES_SEM_PROGRESSO_FALHA;
+  if (loteTravado) erros.push(mensagensDoRobo.erroDjenLimitando(lote.faltam.length));
+
   const novas = djen.filtrarNovas(todas, await armazem.idsAvisados());
+  // Origem de cada publicação nova: processo acompanhado (com o apelido) e OAB do advogado.
+  const acompanhados = new Map(processosAtivos.map((p) => [p.digitos, p]));
+  const todasOabs = await ler("oabs");
+  for (const pub of novas) {
+    const p = acompanhados.get(pub.processoDigitos) || acompanhados.get(doProcesso.get(String(pub.id)));
+    pub.acompanhado = p ? { digitos: p.digitos, apelido: p.apelido || "" } : null;
+    pub.daMinhaOab = processoDjen.daMinhaOab(pub, todasOabs);
+  }
   novas.sort((a, b) => {
     if (a.dataDisponibilizacao !== b.dataDisponibilizacao) return a.dataDisponibilizacao < b.dataDisponibilizacao ? -1 : 1;
     return String(a.id) < String(b.id) ? -1 : 1;
@@ -454,27 +638,33 @@ async function consultarDjen(config, oabs, estadoAntes) {
 
   const comTelegram = notificar.telegramPronto(config);
   const jaMostradas = new Set((estadoAntes.idsMostradosNavegador || []).map(String));
-  const lote = novas.slice(0, MAX_ENVIOS_POR_RODADA);
+  const loteEnvio = novas.slice(0, MAX_ENVIOS_POR_RODADA);
   let enviadas = 0;
   let falhaEnvio = "";
 
-  if (!comTelegram && lote.length > MAX_NOTIFICACOES_SOLTAS) {
+  if (!comTelegram && loteEnvio.length > MAX_NOTIFICACOES_SOLTAS) {
     // Sem Telegram, dezenas de notificações seguidas inutilizam a central do sistema: sai uma só.
-    const env = await notificar.lotePublicacoes(lote.length, config);
+    const env = await notificar.lotePublicacoes(loteEnvio.length, config);
     if (env.ok) {
-      for (const pub of lote) { await armazem.registrarPublicacao(pub, agoraIso()); enviadas++; }
+      for (const pub of loteEnvio) {
+        const reg = await armazem.registrarPublicacao(pub, agoraIso(), origemDe(pub));
+        enviadas++;
+        if (reg && reg.ok === false) { falhaEnvio = mensagensDoRobo.ERRO_SEM_ESPACO; break; }
+      }
     } else {
       falhaEnvio = env.erro;
     }
   } else {
-    for (let k = 0; k < lote.length; k++) {
-      const pub = lote[k];
+    for (let k = 0; k < loteEnvio.length; k++) {
+      const pub = loteEnvio[k];
       const env = await notificar.publicacao(pub, config, { semNavegador: jaMostradas.has(String(pub.id)) });
       if (!env.ok) { falhaEnvio = env.erro; break; }
       // Registra uma a uma: se o navegador fechar no meio, o que já foi avisado não se repete.
-      await armazem.registrarPublicacao(pub, agoraIso());
+      const reg = await armazem.registrarPublicacao(pub, agoraIso(), origemDe(pub));
       enviadas++;
-      if (comTelegram && k < lote.length - 1 && ajustes.pausaEnvioMs > 0) await dormir(ajustes.pausaEnvioMs);
+      // Sem espaço para guardar o que já avisou: para aqui, para não repetir aviso nas próximas.
+      if (reg && reg.ok === false) { falhaEnvio = mensagensDoRobo.ERRO_SEM_ESPACO; break; }
+      if (comTelegram && k < loteEnvio.length - 1 && ajustes.pausaEnvioMs > 0) await dormir(ajustes.pausaEnvioMs);
     }
   }
 
@@ -500,26 +690,50 @@ async function consultarDjen(config, oabs, estadoAntes) {
   const mudancas = {
     djen: resumoDjen,
     djenPendentes: restantes.slice(0, MAX_PENDENTES_PAINEL).map(resumoPendente),
-    idsMostradosNavegador: idsMostrados
+    idsMostradosNavegador: idsMostrados,
+    djenLoteSemProgresso: semProgresso
   };
   // Com pendentes, a próxima janela começa na mais antiga delas (o teto de envios não perde nada).
   if (pendentes > 0) mudancas.djenBasePendente = restantes[0].dataDisponibilizacao || estadoAntes.djenBasePendente || null;
   else if (consultaOk) mudancas.djenBasePendente = null;
-  if (consultaOk) mudancas.ultimaDjenOk = em;
+  if (consultaOk && !continuacao) mudancas.ultimaDjenOk = em;
+  // Processos que ficaram para o lote seguinte: alarme avulso em 1 minuto, com a mesma janela.
+  if (lote.faltam.length) {
+    mudancas.djenProcessosFaltam = lote.faltam;
+    mudancas.djenProcessosIni = janela.ini;
+  } else {
+    mudancas.djenProcessosFaltam = [];
+    mudancas.djenProcessosIni = null;
+  }
   if (consultaOk && janela.lacuna) {
     mudancas.ultimaLacuna = juntarLacuna(estadoAntes.ultimaLacuna, janela.lacuna);
     try { await notificar.lacuna(janela.lacuna.de, janela.lacuna.ate, config); } catch (e) { /* fica no painel e no resumo */ }
   }
   await mesclarEstado(mudancas);
+  // Lote travado (o DJEN limitando há várias rodadas): sem a repetição a cada minuto; o alarme de
+  // 30 min tenta de novo.
+  if (lote.faltam.length && !loteTravado) {
+    try { await chrome.alarms.create(NOMES_ALARMES.lote, { delayInMinutes: 1 }); } catch (e) { /* o alarme de 30 min continua */ }
+  }
 
   const problemas = [resumoDjen.erro, falhaEnvio].filter(Boolean).join(" | ");
   await registrar("djen", ok ? "ok" : "falha",
     enviadas + " publicação(ões) nova(s) avisada(s)"
+    + (continuacao ? " na continuação do lote de processos" : "")
+    + (lote.consultados || lote.semeados ? ", " + lote.consultados + " processo(s) consultado(s) pelo número" : "")
+    + (lote.semeados ? ", " + lote.semeados + " semeado(s) sem aviso" : "")
+    + (lote.faltam.length ? ", " + lote.faltam.length + " processo(s) para o lote seguinte" : "")
     + (pendentes > 0 ? ", " + pendentes + " ficam para a próxima rodada" : "")
     + (ok ? "" : ". Problemas: " + problemas), agora());
   if (!consultaOk) await alertarFalhaDjen(resumoDjen.erro, config);
   else if (falhaEnvio) await alertarFalhaEnvio(falhaEnvio, pendentes, config);
-  return { ok, novas: enviadas, pendentes, erro: problemas, falhaEnvio, lacuna: janela.lacuna };
+  return { ok, novas: enviadas, pendentes, erro: problemas, falhaEnvio, lacuna: janela.lacuna,
+    processos: { consultados: lote.consultados, semeados: lote.semeados, faltam: lote.faltam.length }, continuacao };
+}
+
+/** "processo" quando a publicação foi achada só pelo número de um processo acompanhado; senão "oab". */
+function origemDe(pub) {
+  return pub && pub.acompanhado && !pub.daMinhaOab ? "processo" : "oab";
 }
 
 /** Consulta imediata (botão "Consultar agora", comando /agora). Ignora a janela do dia. */
@@ -544,6 +758,11 @@ function mensagemFalhaDatajud(r) {
   return "O DataJud, serviço do CNJ, não respondeu na última tentativa" + codigo + "; o robô tenta de novo sozinho.";
 }
 
+/** O tribunal do número tem índice público no DataJud? (STF e Conselhos não têm.) */
+export function temDatajud(digitos) {
+  try { return !!datajud.alias(digitos); } catch (e) { return false; }
+}
+
 /** Sigla do tribunal no DataJud a partir do número; vazio se o tribunal não é coberto. */
 export function tribunalDoNumero(digitos) {
   try {
@@ -564,7 +783,9 @@ async function atualizarProcesso(digitos, campos) {
 }
 
 /**
- * Consulta um processo no DataJud, avisa movimentos novos e atualiza o registro.
+ * Consulta um processo no DataJud e atualiza o registro e a linha do tempo guardada, sem avisar
+ * nada (o aviso do processo acompanhado vem do DJEN, pelo número). novos conta os andamentos
+ * depois do último visto, só para o registro.
  * → { ok, novos }
  */
 export async function consultarProcesso(p, config) {
@@ -609,21 +830,11 @@ export async function consultarProcesso(p, config) {
   const movimentos = datajud.movimentos(registros);
   const resumo = datajud.resumo(registros);
   const ultimo = movimentos.length ? movimentos[movimentos.length - 1] : null;
-  let avisados = 0;
-
-  // Sem referência anterior (primeira consulta), só grava a base e não avisa o passado.
-  if (p.ultimaVista && ultimo) {
-    const novos = datajud.novosMovimentos(movimentos, p.ultimaVista);
-    if (novos.length > 0) {
-      const env = await notificar.movimentos({ digitos: p.digitos, cnj: cnjFormatar(p.digitos), apelido: p.apelido }, novos, resumo, config);
-      if (!env.ok) {
-        campos.situacao = "Movimento novo encontrado, mas o aviso não saiu: " + env.erro + " Nova tentativa no próximo ciclo.";
-        await atualizarProcesso(p.digitos, campos);
-        return { ok: false, novos: 0 };
-      }
-      avisados = novos.length;
-    }
-  }
+  // DataJud silencioso desde a 1.1.0 (contrato-processo-djen.md, seção 1, item 6): andamento novo
+  // não gera aviso. A contagem fica para o registro e para o /situacao.
+  const novos = (p.ultimaVista && ultimo) ? datajud.novosMovimentos(movimentos, p.ultimaVista).length : 0;
+  // A rotina diária alimenta a linha do tempo guardada (histórico, botão Linha do tempo do Telegram).
+  try { await historico.guardarDaRotina(p.digitos, registros); } catch (e) { /* a linha do tempo é só consulta */ }
   if (ultimo) {
     campos.ultimaVista = ultimo.dataHora;
     campos.ultimaDescricao = descreverMovimento(ultimo);
@@ -631,7 +842,7 @@ export async function consultarProcesso(p, config) {
   campos.ultimaCarga = (resumo && resumo.ultimaCarga) || "";
   campos.situacao = SITUACAO_OK;
   await atualizarProcesso(p.digitos, campos);
-  return { ok: true, novos: avisados };
+  return { ok: true, novos };
 }
 
 /**
@@ -665,7 +876,7 @@ export function processosParaRepescar(processos, agoraData) {
   const t = (agoraData instanceof Date ? agoraData : new Date(agoraData || Date.now())).getTime();
   const dia = dataDoInstante(new Date(t));
   return (Array.isArray(processos) ? processos : [])
-    .filter((p) => p && p.ativo !== false && p.semRespostaDesde)
+    .filter((p) => p && p.ativo !== false && p.semRespostaDesde && temDatajud(p.digitos))
     .filter((p) => !(p.tentativasDia === dia && (Number(p.tentativasHoje) || 0) >= MAX_TENTATIVAS_DIA))
     .filter((p) => t - instanteMs(p.ultimaTentativa || p.ultimaConsulta) >= REPESCAGEM_INTERVALO_MS)
     .sort((a, b) => instanteMs(a.ultimaTentativa || a.ultimaConsulta) - instanteMs(b.ultimaTentativa || b.ultimaConsulta));
@@ -713,7 +924,8 @@ async function cicloDatajud(config, op) {
   const inicio = Date.now();
   const estado = await ler("estado");
   const anterior = estado.datajud || {};
-  const lista = (await ler("processos")).filter((p) => p.ativo !== false);
+  // Processo de tribunal sem índice no DataJud fica de fora: não há o que consultar.
+  const lista = (await ler("processos")).filter((p) => p.ativo !== false && temDatajud(p.digitos));
   const dia = hoje();
   if (lista.length === 0) {
     await mesclarEstado({ datajud: { em: agoraIso(), ok: true, consultados: 0, comNovidade: 0, falhas: 0, erro: "", cursor: null, cicloDia: dia } });
@@ -762,12 +974,19 @@ function limparApelido(a) {
 }
 
 /**
- * Passa a acompanhar um processo: valida número e dígito verificador, respeita o teto de 50,
- * grava a base atual do DataJud sem avisar o passado. Se o DataJud falhar, o processo entra como
- * "aguardando primeira consulta" e o ciclo diário tenta de novo.
- * Com opcoes.consultar === false, só inclui: a primeira consulta fica para quem chama
- * (consultarPrimeiraVez) ou para o ciclo do DataJud (menu de contexto, que responde na hora).
- * → { ok, erro, jaExistia, reativado, processo, consultado, mensagem } (mensagem é o texto para a tela)
+ * Passa a acompanhar um processo (painel, configurações, menu de contexto): valida número e dígito
+ * verificador, respeita o teto de 50 e inclui. Processo de tribunal sem índice no DataJud também
+ * entra, sem linha do tempo. Depois consulta o DJEN pelo número primeiro, que é
+ * rápido, e marca como vistas as publicações que já existem, sem avisar nenhuma (semeadura); a
+ * resposta à tela sai em seguida, com a última publicação no DJEN e quantas há. O DataJud (classe,
+ * órgão e linha do tempo) é consultado depois, sem segurar a resposta e sem aviso, salvo o caso
+ * "não encontrado no DataJud e sem publicação no DJEN", que vira notificação do navegador com o
+ * botão Parar de acompanhar (número possivelmente errado).
+ * Com opcoes.consultar === false, só inclui: a semeadura e o DataJud ficam para quem chama
+ * (consultarPrimeiraVez) ou para a rotina do DJEN (menu de contexto, que responde na hora).
+ * → { ok, erro, jaExistia, reativado, processo, djen: { ok, total, ultima }, mensagem, consultaDatajud }
+ *   consultaDatajud é a promessa da consulta ao DataJud em segundo plano (para os testes; tratarMensagem
+ *   não a repassa às telas)
  */
 export async function adicionarProcesso(entrada, apelido, opcoes) {
   const op = opcoes || {};
@@ -775,14 +994,16 @@ export async function adicionarProcesso(entrada, apelido, opcoes) {
   if (digitos.length !== 20 || !cnjValido(digitos)) {
     return { ok: false, erro: "Número de processo inválido. Confira os 20 dígitos (formato 0000000-00.0000.0.00.0000)." };
   }
+  // Tribunal sem índice no DataJud entra do mesmo jeito: o DJEN é a fonte principal; só fica sem
+  // linha do tempo (situação SITUACAO_SEM_DATAJUD, e o DataJud nunca é consultado).
   const tribunal = tribunalDoNumero(digitos);
-  if (!tribunal) {
-    return { ok: false, erro: "Este tribunal não é coberto pelo DataJud, então o robô não consegue acompanhar o andamento." };
-  }
+  const semDatajud = !temDatajud(digitos);
+  // djenIncluidoEm: se a semeadura do cadastro falhar, a rotina semeia depois e avisa o que saiu
+  // desde este dia (processoDjen.semear, avisarDesde).
   const novo = {
     digitos, apelido: limparApelido(apelido), ativo: true, tribunal,
     ultimaVista: "", ultimaDescricao: "", ultimaCarga: "", ultimaConsulta: "",
-    situacao: SITUACAO_AGUARDANDO
+    situacao: semDatajud ? SITUACAO_SEM_DATAJUD : SITUACAO_AGUARDANDO, djenSemeadoEm: "", djenIncluidoEm: agoraIso()
   };
   let resultado = null;
   await atualizar("processos", (lista) => {
@@ -792,10 +1013,13 @@ export async function adicionarProcesso(entrada, apelido, opcoes) {
       return lista;
     }
     if (ja) {
-      // Processo desativado volta a ser acompanhado, com a base que já tinha.
+      // Processo desativado volta a ser acompanhado, com a base que já tinha. As publicações da
+      // pausa não são avisadas: ele é semeado de novo.
       ja.ativo = true;
+      ja.djenSemeadoEm = "";
+      ja.djenIncluidoEm = agoraIso();
       if (limparApelido(apelido)) ja.apelido = limparApelido(apelido);
-      resultado = { ok: true, jaExistia: true, reativado: true, processo: ja, mensagem: "Processo voltou à lista de acompanhados." };
+      resultado = { ok: true, jaExistia: true, reativado: true, processo: ja };
       return lista;
     }
     if (lista.filter((p) => p.ativo !== false).length >= armazem.LIMITES.processos) {
@@ -806,43 +1030,42 @@ export async function adicionarProcesso(entrada, apelido, opcoes) {
     resultado = { ok: true, jaExistia: false, processo: novo };
     return lista;
   });
-  if (!resultado.ok || resultado.jaExistia) return resultado;
+  if (!resultado.ok || (resultado.jaExistia && !resultado.reativado)) return resultado;
   if (op.consultar === false) {
-    return {
-      ok: true, jaExistia: false, processo: novo, consultado: false, naoLocalizado: false,
-      mensagem: "Processo incluído. A primeira consulta ao DataJud sai em seguida; o andamento encontrado vira a base."
-    };
+    return Object.assign(resultado, {
+      consultado: false, naoLocalizado: false,
+      mensagem: resultado.reativado ? "Processo voltou à lista de acompanhados." : "Processo incluído."
+    });
   }
 
-  // Primeira consulta: grava a base. Sem aviso do passado (ultimaVista vazia). Pode levar mais de
-  // 30 s (o DataJud é lento): o keepalive impede o navegador de encerrar o service worker no meio.
-  let consultado = false;
-  let naoLocalizado = false;
+  // DJEN primeiro (fração de segundo): semeia e responde.
+  let s;
   const pararKeepalive = iniciarKeepalive();
   try {
-    const config = await lerConfig();
-    const r = await consultarProcesso(novo, config);
-    consultado = r.ok;
-    naoLocalizado = r.ok && r.naoLocalizado === true;
+    s = await processoDjen.semear(digitos);
   } catch (e) {
-    /* fica aguardando a primeira consulta */
+    s = { ok: false, erro: msgErro(e) };
   } finally {
     pararKeepalive();
   }
+  // DataJud depois, sem segurar a resposta: só avisa o número possivelmente errado.
+  const cnj = cnjFormatar(digitos);
+  const consultaDatajud = consultarPrimeiraVez([digitos]).then(async (res) => {
+    if (res && Array.isArray(res.naoLocalizados) && res.naoLocalizados.includes(digitos)) {
+      const aviso = mensagensDoRobo.notificacaoProcessoNaoLocalizado(cnj);
+      try {
+        await notificar.avisoDaSelecao("ctx-proc-" + digitos, aviso.titulo, aviso.corpo, [{ title: mensagensDoRobo.BOTAO_PARAR }]);
+      } catch (e) { /* fica no painel */ }
+    }
+    return res;
+  });
   const atual = (await ler("processos")).find((p) => p.digitos === digitos) || novo;
-  let mensagem;
-  if (naoLocalizado) {
-    mensagem = "Processo incluído, mas o DataJud não tem registro dele. Confira o número: isso acontece com número " +
-      "digitado errado, processo em segredo de justiça ou tribunal que ainda não enviou os dados. Se o número estiver " +
-      "certo, pode deixar: o robô volta a procurar uma vez por dia e, quando achar, avisa só os andamentos seguintes. " +
-      "Se estiver errado, use Parar de acompanhar na lista.";
-  } else if (consultado) {
-    mensagem = "Processo incluído. O último andamento do DataJud ficou como base: o robô avisa só os próximos.";
-  } else {
-    mensagem = "Processo incluído, aguardando a primeira consulta. O DataJud, serviço do CNJ, está lento ou " +
-      "sobrecarregado agora; o robô tenta de novo sozinho nas próximas horas.";
-  }
-  return { ok: true, jaExistia: false, processo: atual, consultado, naoLocalizado, mensagem };
+  return {
+    ok: true, jaExistia: !!resultado.reativado, reativado: !!resultado.reativado, processo: atual,
+    djen: { ok: !!s.ok, total: s.ok ? s.total : null, ultima: s.ok ? s.ultima : null },
+    mensagem: mensagensDoRobo.textoCadastroDjen(s, !!resultado.reativado, semDatajud),
+    consultaDatajud
+  };
 }
 
 /** Deixa de acompanhar um processo. → { ok, removido, erro } */
@@ -872,8 +1095,14 @@ export async function montarEstadoResumo() {
   const estado = await ler("estado");
   const resumo = Object.assign({}, estado);
   delete resumo.execucaoEmCurso;
-  resumo.publicacoesHoje = await publicacoesDeHoje();
-  resumo.datajudSemResposta = datajud.semRespostaProlongada(await ler("processos"));
+  const conta = await contagemDeHoje();
+  resumo.publicacoesHoje = conta.total;
+  resumo.publicacoesHojeOab = conta.oab;
+  resumo.publicacoesHojeProcesso = conta.processo;
+  // O DataJud ficou fora do resumo na 1.1.0 (contrato-processo-djen.md, seção 1, item 6): a regra
+  // dos 3 dias sem resposta fica só no /situacao e no painel.
+  delete resumo.datajud;
+  resumo.processosAcompanhados = (await ler("processos")).filter((p) => p && p.ativo !== false).length;
   resumo.pausado = false;
   return resumo;
 }
@@ -881,21 +1110,14 @@ export async function montarEstadoResumo() {
 function linhaCurtaResumo(resumo) {
   const n = resumo.publicacoesHoje;
   const d = resumo.djen;
-  const partes = [n === 0 ? "Nenhuma publicação nova hoje." : n + (n === 1 ? " publicação nova hoje." : " publicações novas hoje.")];
+  const partes = [n === 0 ? "Nenhuma publicação nova hoje." : n + (n === 1 ? " publicação nova hoje" : " publicações novas hoje") +
+    mensagensDoRobo.origemDasNovas(resumo, false) + "."];
   if (!d || !d.em) partes.push("O DJEN ainda não foi consultado.");
   else if (d.ok === false) partes.push("A última consulta ao DJEN falhou. Confira direto no DJEN.");
   else if (d.falhaEnvio) partes.push("O DJEN foi consultado às " + horaBr(d.em) + ", mas há publicações que não chegaram ao Telegram. Abra o painel do robô.");
   else partes.push("Última consulta ao DJEN às " + horaBr(d.em) + ".");
   const l = resumo.ultimaLacuna;
   if (l && l.de) partes.push("Período sem consulta, a conferir no DJEN: " + dataBrCurta(l.de) + " a " + dataBrCurta(l.ate) + ".");
-  const sem = Array.isArray(resumo.datajudSemResposta) ? resumo.datajudSemResposta : [];
-  if (sem.length === 1) {
-    partes.push("O DataJud, serviço do CNJ, não respondeu sobre o processo " + cnjFormatar(sem[0].digitos) +
-      (sem[0].apelido ? " (" + sem[0].apelido + ")" : "") + " desde " + dataBrCurta(sem[0].desde).slice(0, 5) + "; o robô continua tentando.");
-  } else if (sem.length > 1) {
-    partes.push("O DataJud, serviço do CNJ, não respondeu sobre " + sem.length + " processos desde " +
-      dataBrCurta(sem[0].desde).slice(0, 5) + "; o robô continua tentando.");
-  }
   return partes.join(" ");
 }
 
@@ -1009,32 +1231,51 @@ function conexaoEmCurso(config) {
 }
 
 /**
- * Primeira consulta ao DataJud dos processos recém-incluídos sem ela (vários números colados no
- * Telegram, seleção no menu de contexto), um por vez, depois de a resposta ao advogado já ter
- * saído. Não é esperada por quem chama; devolve a promessa para os testes.
+ * Primeira consulta dos processos recém-incluídos (vários números colados no Telegram, seleção no
+ * menu de contexto, cadastro pelo painel), um por vez, depois de a resposta ao advogado já ter
+ * saído: semeia o DJEN de quem ainda não foi semeado (as publicações que existem viram vistas, sem
+ * aviso) e consulta o DataJud de quem ainda não tem consulta (linha do tempo e dados, sem aviso).
+ * naoLocalizados: os que o DataJud respondeu não ter e que também não têm publicação no DJEN
+ * (número possivelmente errado). Não é esperada por quem chama; devolve a promessa para os testes.
  */
 export function consultarPrimeiraVez(lista) {
   const digitos = (Array.isArray(lista) ? lista : []).map(soDigitos).filter((d) => d.length === 20);
   const promessa = (async () => {
-    if (!digitos.length) return { ok: true, consultados: 0, naoLocalizados: [] };
+    if (!digitos.length) return { ok: true, consultados: 0, semeados: 0, naoLocalizados: [] };
     const pararKeepalive = iniciarKeepalive();
     let consultados = 0;
+    let semeados = 0;
     const naoLocalizados = [];
     try {
       const config = await lerConfig();
+      // DJEN primeiro, para todos (fração de segundo cada): quanto antes a semeadura, menos
+      // publicação nova cai entre o cadastro e ela. O DataJud (até minutos cada) vem depois.
+      for (let k = 0; k < digitos.length; k++) {
+        const d = digitos[k];
+        const p = (await ler("processos")).find((x) => x.digitos === d && x.ativo !== false);
+        if (!p || processoDjen.semeado(p)) continue;
+        let s = null;
+        try {
+          s = await processoDjen.semear(d);
+          if (s.ok) semeados++;
+        } catch (e) { /* a rotina do DJEN semeia na próxima rodada */ }
+        if (k < digitos.length - 1) await espacarDjen(s ? s.restante : null, k + 1);
+      }
       for (const d of digitos) {
         const p = (await ler("processos")).find((x) => x.digitos === d && x.ativo !== false);
-        if (!p || p.ultimaConsulta) continue;
+        // Sem índice no DataJud não há o que consultar (nem número a conferir por ele).
+        if (!p || p.ultimaConsulta || !temDatajud(d)) continue;
         try {
           const r = await consultarProcesso(p, config);
           if (r.ok) consultados++;
-          if (r.ok && r.naoLocalizado) naoLocalizados.push(d);
+          const semDjen = processoDjen.semeado(p) && Number(p.djenTotal) === 0;
+          if (r.ok && r.naoLocalizado && semDjen) naoLocalizados.push(d);
         } catch (e) { /* fica aguardando; a repescagem e o ciclo diário tentam de novo */ }
       }
     } finally {
       pararKeepalive();
     }
-    return { ok: true, consultados, naoLocalizados };
+    return { ok: true, consultados, semeados, naoLocalizados };
   })();
   promessa.catch(() => {});
   return promessa;
@@ -1172,7 +1413,12 @@ export async function tratarMensagem(msg) {
     switch (tipo) {
       case "consultarAgora": return await consultarAgora();
       case "estado": return await estadoParaPainel();
-      case "adicionarProcesso": return await adicionarProcesso(m.cnj || m.digitos || m.numero, m.apelido);
+      case "adicionarProcesso": {
+        const r = await adicionarProcesso(m.cnj || m.digitos || m.numero, m.apelido);
+        // A consulta ao DataJud segue em segundo plano; a promessa não vai para a tela.
+        delete r.consultaDatajud;
+        return r;
+      }
       case "removerProcesso": return await removerProcesso(m.cnj || m.digitos || m.numero);
       case "instalarAlarmes": return await instalarAlarmes();
       case "mudarConfig": return await mudarConfig(m.definir, m.remover);

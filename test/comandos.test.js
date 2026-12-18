@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora } from "./simulacoes.js";
+import { instalarChromeFalso, instalarFetchFalso, soltarFetchFalso, fixarAgora, soltarAgora, itemDjenSintetico, regraDjen } from "./simulacoes.js";
 import * as c from "../extensao/lib/comandos.js";
 import * as tg from "../extensao/lib/telegram.js";
 
@@ -87,10 +87,11 @@ test("código de conexão: 20 caracteres, imprevisível e link com o bot", async
  * Instala o Telegram falso. `lotes` é a lista de respostas do getUpdates (um lote por leitura;
  * o último se repete vazio). Devolve { enviadas } com { chat, texto, offsetNoEnvio }.
  */
-function telegramFalso(updates) {
+function telegramFalso(updates, djenPorProcesso) {
   const enviadas = [];
   let lidos = 0;
   instalarFetchFalso([
+    regraDjen(djenPorProcesso || {}, []),
     { url: "getUpdates", resposta: () => ({ json: { ok: true, result: lidos++ === 0 ? updates : [] } }) },
     { url: "sendMessage", resposta: (url, op) => {
       const j = JSON.parse(op.body);
@@ -199,47 +200,72 @@ test("conexão: não conecta por grupo", async () => {
 // Comandos
 // ---------------------------------------------------------------------------
 
-test("/add: base atual gravada sem avisar o passado", async () => {
+/** Publicações sintéticas do processo de teste no DJEN, achadas pelo número (sem a OAB do usuário). */
+const DJEN_DO_PROCESSO = {
+  [CNJ_DIGITOS]: [
+    itemDjenSintetico(700000003, "2026-12-10", { processo: CNJ_DIGITOS, tipo: "Intimação", orgao: "1ª Vara Cível de Cidade Exemplo" }),
+    itemDjenSintetico(700000002, "2026-11-02", { processo: CNJ_DIGITOS, tipo: "Edital" }),
+    itemDjenSintetico(700000001, "2025-05-12", { processo: CNJ_DIGITOS, tipo: "Intimação" })
+  ]
+};
+
+test("/add: semeia o DJEN pelo número sem avisar, e a confirmação mostra a última publicação e quantas há", async () => {
   configurar();
-  const t = telegramFalso([msg(1, DONO, "/add " + CNJ + " Caso Exemplo")]);
-  await c.processarAtualizacoes({ datajud: registroDatajud });
+  const t = telegramFalso([msg(1, DONO, "/add " + CNJ + " Caso Exemplo")], DJEN_DO_PROCESSO);
+  let pedidoDepois = null;
+  await c.processarAtualizacoes({ datajud: registroDatajud, consultarDepois: (l) => { pedidoDepois = l; return Promise.resolve({ naoLocalizados: [] }); } });
   const p = chrome.dados.processos;
   assert.equal(p.length, 1);
   assert.equal(p[0].digitos, CNJ_DIGITOS);
   assert.equal(p[0].apelido, "Caso Exemplo");
   assert.equal(p[0].ativo, true);
   assert.equal(p[0].tribunal, "TJSP");
-  assert.equal(p[0].ultimaVista, "2026-09-28T09:00:00.000Z");
-  assert.equal(p[0].ultimaCarga, "2026-10-09T21:37:22.928000Z");
-  assert.equal(p[0].ultimaConsulta, "2026-12-17T15:00:00.000Z");
-  assert.equal(p[0].situacao, "OK");
-  assert.match(p[0].ultimaDescricao, /Mero expediente \(código 11010\)/);
-  assert.match(t.enviadas[t.enviadas.length - 1].texto, /Processo adicionado/);
+  // Semeado: as publicações recentes (até 31 dias) viram vistas, sem aviso; a mais antiga não entra na lista.
+  assert.equal(p[0].djenSemeadoEm, "2026-12-17T15:00:00.000Z");
+  assert.equal(p[0].djenTotal, 3);
+  assert.equal(p[0].djenUltima.data, "2026-12-10");
+  assert.deepEqual(chrome.dados.idsAvisados, ["700000003"]);
+  assert.equal(chrome.dados.publicacoes, undefined);
+  // O DataJud fica para depois, sem segurar a resposta.
+  assert.equal(p[0].situacao, c.SITUACAO_AGUARDANDO);
+  assert.deepEqual(pedidoDepois, [CNJ_DIGITOS]);
+  const ultima = t.enviadas[t.enviadas.length - 1].texto;
+  assert.match(ultima, /Processo adicionado/);
+  assert.match(ultima, /No DJEN há 3 publicações dele; a última em 10\/12\/2026 \(Intimação, 1ª Vara Cível de Cidade Exemplo\)/);
+  assert.match(ultima, /marcadas como vistas/);
+  assert.match(ultima, /com ou sem a sua OAB/);
+  assert.equal(t.enviadas.length, 1, "uma mensagem só: nada do passado é avisado");
 });
 
-test("/add com o DataJud fora do ar: o processo entra como aguardando primeira consulta", async () => {
+test("/add de processo sem publicação no DJEN: diz que ainda não há e que avisa a primeira", async () => {
   configurar();
-  const t = telegramFalso([msg(1, DONO, "/add " + CNJ)]);
-  const dj = Object.assign({}, registroDatajud, { consultar: async () => ({ ok: false, registros: [], erro: "O DataJud não respondeu (resposta 504).", status: 504 }) });
-  await c.processarAtualizacoes({ datajud: dj });
+  const t = telegramFalso([msg(1, DONO, "/add " + CNJ)], {});
+  await c.processarAtualizacoes({ datajud: registroDatajud });
+  const p = chrome.dados.processos[0];
+  assert.equal(p.djenTotal, 0);
+  assert.ok(p.djenSemeadoEm);
+  assert.match(t.enviadas[t.enviadas.length - 1].texto, /Ainda sem publicação no DJEN\. O robô avisa a primeira que sair/);
+});
+
+test("/add com o DJEN fora do ar: o processo entra, a resposta diz que semeia na próxima consulta", async () => {
+  configurar();
+  const enviadas = [];
+  let lidos = 0;
+  instalarFetchFalso([
+    { url: "comunicaapi", resposta: { status: 400 } },
+    { url: "getUpdates", resposta: () => ({ json: { ok: true, result: lidos++ === 0 ? [msg(1, DONO, "/add " + CNJ)] : [] } }) },
+    { url: "sendMessage", resposta: (url, op) => { enviadas.push(JSON.parse(op.body).text); return { json: { ok: true, result: {} } }; } }
+  ]);
+  await c.processarAtualizacoes({ datajud: registroDatajud });
   const p = chrome.dados.processos;
   assert.equal(p.length, 1);
+  assert.equal(p[0].djenSemeadoEm, "");
   assert.equal(p[0].situacao, c.SITUACAO_AGUARDANDO);
   assert.equal(c.SITUACAO_AGUARDANDO, "aguardando primeira consulta");
-  assert.equal(p[0].ultimaVista, "");
-  assert.equal(p[0].ativo, true);
-  assert.match(t.enviadas[t.enviadas.length - 1].texto, /aguardando a primeira consulta/);
+  assert.match(enviadas[enviadas.length - 1], /O DJEN não respondeu agora/);
 });
 
-test("/add: DataJud que lança exceção também deixa o processo aguardando", async () => {
-  configurar();
-  telegramFalso([msg(1, DONO, "/add " + CNJ)]);
-  const dj = Object.assign({}, registroDatajud, { consultar: async () => { throw new Error("rede"); } });
-  await c.processarAtualizacoes({ datajud: dj });
-  assert.equal(chrome.dados.processos[0].situacao, c.SITUACAO_AGUARDANDO);
-});
-
-test("/add: número inválido, já acompanhado, tribunal sem índice, não encontrado e teto", async () => {
+test("/add: número inválido, já acompanhado, tribunal sem índice, número possivelmente errado e teto", async () => {
   configurar();
   let t = telegramFalso([msg(1, DONO, "/add 0004321-40.2021.8.26.0101"), msg(2, DONO, "/add")]);
   await c.processarAtualizacoes({ datajud: registroDatajud });
@@ -259,37 +285,58 @@ test("/add: número inválido, já acompanhado, tribunal sem índice, não encon
   chrome.dados.processos = [];
   t = telegramFalso([msg(4, DONO, "/add " + CNJ)]);
   await c.processarAtualizacoes({ datajud: Object.assign({}, registroDatajud, { alias: () => null }) });
-  assert.match(t.enviadas[0].texto, /Não sei em qual tribunal/);
+  // Tribunal sem índice no DataJud entra (1.1.0: o DJEN é a fonte principal), sem linha do tempo.
+  assert.match(t.enviadas[0].texto, /Processo adicionado/);
+  assert.match(t.enviadas[0].texto, /O DataJud não cobre este tribunal, então este processo fica sem linha do tempo\./);
+  assert.doesNotMatch(t.enviadas[0].texto, /botão Linha do tempo/);
+  assert.equal(chrome.dados.processos[0].situacao, c.SITUACAO_SEM_DATAJUD);
+  assert.equal(chrome.dados.processos[0].tribunal, "");
+  assert.ok(chrome.dados.processos[0].djenIncluidoEm, "data do cadastro, para a semeadura atrasada");
   soltarFetchFalso();
+  chrome.dados.processos = [];
 
-  t = telegramFalso([msg(5, DONO, "/add " + CNJ)]);
-  await c.processarAtualizacoes({ datajud: Object.assign({}, registroDatajud, { consultar: async () => ({ ok: true, registros: [] }) }) });
-  // Não localizado no DataJud: entra como no painel, com a situação própria, e o ciclo volta a procurar.
+  // O DataJud não tem o processo e o DJEN não tem publicação dele: aviso de número possivelmente
+  // errado, depois da confirmação, com o botão para desistir.
+  t = telegramFalso([msg(5, DONO, "/add " + CNJ)], {});
+  await c.processarAtualizacoes({
+    datajud: registroDatajud, esperarConsultaDepois: true,
+    consultarDepois: async (l) => ({ naoLocalizados: l })
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(t.enviadas[0].texto, /Processo adicionado/);
   const ultimaNao = t.enviadas[t.enviadas.length - 1];
-  assert.match(ultimaNao.texto, /não tem registro deste processo/);
+  assert.match(ultimaNao.texto, /Confira o número do processo/);
+  assert.match(ultimaNao.texto, /não tem registro deste processo, e o DJEN não tem publicação dele/);
   assert.match(ultimaNao.texto, /número digitado errado/);
-  // Botão para desistir na hora, se o número estava errado.
   assert.ok(JSON.stringify(ultimaNao.botoes || ultimaNao).includes("p:remsim:" + CNJ_DIGITOS), JSON.stringify(ultimaNao));
   assert.equal(chrome.dados.processos.length, 1);
-  assert.equal(chrome.dados.processos[0].situacao, c.SITUACAO_NAO_LOCALIZADO);
-  assert.equal(chrome.dados.processos[0].ultimaVista, "");
+  soltarFetchFalso();
+
+  // Com publicação no DJEN, o "não encontrado no DataJud" não vira aviso.
+  chrome.dados.processos = [];
+  t = telegramFalso([msg(6, DONO, "/add " + CNJ)], DJEN_DO_PROCESSO);
+  await c.processarAtualizacoes({ datajud: registroDatajud, esperarConsultaDepois: true, consultarDepois: async () => ({ naoLocalizados: [] }) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(t.enviadas.length, 1);
   soltarFetchFalso();
 
   chrome.dados.processos = Array.from({ length: 50 }, (_, i) => ({ digitos: String(i).padStart(20, "9"), ativo: true }));
-  t = telegramFalso([msg(6, DONO, "/add " + CNJ)]);
+  t = telegramFalso([msg(7, DONO, "/add " + CNJ)]);
   await c.processarAtualizacoes({ datajud: registroDatajud });
   assert.match(t.enviadas[0].texto, /limite/);
   assert.equal(chrome.dados.processos.length, 50);
 });
 
-test("/add reativa processo desligado e mantém o apelido", async () => {
+test("/add reativa processo desligado, mantém o apelido e semeia de novo (a pausa não vira aviso)", async () => {
   configurar();
-  chrome.dados.processos = [{ digitos: CNJ_DIGITOS, apelido: "Antigo", ativo: false }];
-  const t = telegramFalso([msg(1, DONO, "/add " + CNJ)]);
+  chrome.dados.processos = [{ digitos: CNJ_DIGITOS, apelido: "Antigo", ativo: false, djenSemeadoEm: "2026-01-01T00:00:00.000Z" }];
+  const t = telegramFalso([msg(1, DONO, "/add " + CNJ)], DJEN_DO_PROCESSO);
   await c.processarAtualizacoes({ datajud: registroDatajud });
   assert.equal(chrome.dados.processos.length, 1);
   assert.equal(chrome.dados.processos[0].ativo, true);
   assert.equal(chrome.dados.processos[0].apelido, "Antigo");
+  assert.equal(chrome.dados.processos[0].djenSemeadoEm, "2026-12-17T15:00:00.000Z");
+  assert.ok(chrome.dados.idsAvisados.includes("700000003"));
   assert.match(t.enviadas[t.enviadas.length - 1].texto, /Acompanhamento retomado/);
 });
 

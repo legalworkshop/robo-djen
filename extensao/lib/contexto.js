@@ -7,8 +7,9 @@
  * estrita que no passo a passo do Telegram, onde o advogado responde à pergunta da OAB: num
  * trecho qualquer de página, "15 dias, se manifestar" ou "Belém PA" não podem virar a OAB de outra
  * pessoa (ver lerOabDaSelecao). Processo entra pela mesma função
- * das telas (rotinas.adicionarProcesso), sem esperar o DataJud: a notificação sai na hora e a
- * primeira consulta vem logo depois (rotinas.consultarPrimeiraVez). OAB entra pela mesma operação
+ * das telas (rotinas.adicionarProcesso), sem esperar as consultas: a notificação sai na hora e a
+ * primeira consulta (semeadura do DJEN pelo número, sem aviso, e DataJud) vem logo depois
+ * (rotinas.consultarPrimeiraVez). OAB entra pela mesma operação
  * das telas (rotinas.mudarOab).
  *
  * A resposta é sempre notificação do navegador; o robô não abre aba. A notificação de um processo
@@ -170,7 +171,8 @@ async function umProcesso(d) {
   }
   // O botão também na inclusão: seleção feita por engano se desfaz na hora.
   await avisar(idProcesso(d), m.notificacaoProcessoIncluido(cnj, !!r.reativado), BOTOES_PARAR());
-  let consulta = r.reativado ? null : rotinas.consultarPrimeiraVez([d]);
+  // Semeia o DJEN (sem aviso, também na volta de um processo desativado) e consulta o DataJud.
+  let consulta = rotinas.consultarPrimeiraVez([d]);
   if (consulta) {
     // O DataJud respondeu não ter o processo: avisa de novo, com o botão para desistir.
     consulta = consulta.then(async (res) => {
@@ -184,15 +186,16 @@ async function umProcesso(d) {
 }
 
 async function variosProcessos(s) {
-  const c = { incluidos: 0, retomados: 0, ja: 0, tribunal: 0, limite: 0, invalidos: s.invalidos || 0, ignorados: s.ignorados || 0 };
+  const c = { incluidos: 0, retomados: 0, ja: 0, limite: 0, invalidos: s.invalidos || 0, ignorados: s.ignorados || 0 };
   const novos = [];
   for (const d of s.digitos) {
     const r = await rotinas.adicionarProcesso(d, "", { consultar: false });
     if (!r.ok) {
-      if (/tribunal/i.test(String(r.erro))) c.tribunal++;
-      else c.limite++;
+      // Desde a 1.1.0 o tribunal sem índice no DataJud entra: a única recusa possível aqui é o limite.
+      c.limite++;
     } else if (r.reativado) {
       c.retomados++;
+      novos.push(d);
     } else if (r.jaExistia) {
       c.ja++;
     } else {

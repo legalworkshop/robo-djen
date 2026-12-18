@@ -139,7 +139,8 @@ async function desenhar() {
     lq.appendChild(itemLista({
       titulo: d.titulo,
       linha2: d.meta.join(T.SEP),
-      detalhe: d.detalhe,
+      // No popup estreito, só o DJEN (a fonte dos avisos); o DataJud fica no Histórico.
+      detalhe: d.djen,
       acao: { texto: 'Parar de acompanhar', fazer: (b) => pararDeAcompanhar(p, d.nome, b) }
     }));
   }
@@ -191,7 +192,7 @@ async function adicionarProcesso() {
   try {
     const r = await enviarAoRobo({ tipo: 'adicionarProcesso', cnj, apelido });
     if (r.ok === false) { msg('erroProcesso', r.erro || 'Não consegui adicionar o processo. Tente de novo em alguns minutos.'); return; }
-    msg('okProcesso', r.mensagem || 'Processo adicionado. O andamento aparece depois da primeira consulta ao DataJud.');
+    msg('okProcesso', r.mensagem || 'Processo incluído. O robô avisa cada publicação nova dele no DJEN.');
     $('novoProcesso').value = '';
     await desenhar();
   } finally {

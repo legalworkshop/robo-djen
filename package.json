@@ -1,8 +1,8 @@
 {
   "name": "robo-djen",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Extensão do Chrome e do Edge que avisa as publicações do DJEN e o andamento de processos pelo DataJud.",
+  "description": "Extensão do Chrome e do Edge que avisa as publicações do DJEN da OAB e dos processos acompanhados.",
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=24" },

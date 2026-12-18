@@ -24,7 +24,8 @@
  * identificado pelos 20 dígitos e a OAB por número e UF, nunca pela posição na lista.
  *   m:menu  m:proc:<página>  m:oab  m:agora  m:status  m:ajuda  m:pausar  m:pausarsim  m:retomar
  *   m:hist  h:p:<página>  h:v:<id>   (publicações anteriores: contrato-historico.md, seção 3)
- *   p:novo  p:ver:<d>  p:ren:<d>  p:semap:<d>  p:rem:<d>  p:remsim:<d>  p:lt:<d>
+ *   p:novo  p:ver:<d>  p:ren:<d>  p:semap:<d>  p:rem:<d>  p:remsim:<d>  p:lt:<d>  p:pub:<d>
+ *   (p:pub: as publicações do DJEN do processo, pelo número; contrato-processo-djen.md, seção 2)
  *   c:um:<d>  c:todos:<k>  c:nao       (número colado fora de fluxo)
  *   o:novo  o:ver:<n>:<UF>  o:rem:<n>:<UF>  o:remsim:<n>:<UF>  o:uf:<UF>:<k>
  *   f:cancelar[:<k>]  f:pular:<k>
@@ -43,8 +44,9 @@
 import { ler, atualizar, registrar, LIMITES } from "./armazem.js";
 import * as datajudReal from "./datajud.js";
 import * as historicoReal from "./historico.js";
+import * as processoDjenReal from "./processoDjen.js";
 import { enviar, editar, responderBotao, lerAtualizacoes, definirComandos, digitando } from "./telegram.js";
-import { agora, hoje, somarDias, cnjFormatar, cnjValido, descreverMovimento, dataDoInstante } from "./util.js";
+import { agora, hoje, somarDias, cnjFormatar, cnjValido, dataDoInstante } from "./util.js";
 import * as m from "./mensagens.js";
 
 export const MAX_ATUALIZACOES_POR_RODADA = 20;
@@ -60,6 +62,11 @@ export const PROCESSOS_POR_PAGINA = 8;
 export const HISTORICO_POR_TELA = 5;
 /** Movimentos mostrados na linha do tempo do Telegram (os mais recentes do guardado). */
 export const LINHA_DO_TEMPO_MAX = 10;
+/** Publicações do processo na tela "Publicações" do Telegram (as mais recentes do DJEN). */
+export const PUBLICACOES_PROCESSO_MAX = 5;
+/** Tempo máximo da consulta ao DJEN que atualiza a tela "Publicações" do processo (uma chamada). */
+const PUBLICACOES_PROCESSO_PRAZO_MS = 30 * 1000;
+const PUBLICACOES_PROCESSO_TIMEOUT_MS = 15 * 1000;
 /**
  * Prazo de uma tela do histórico, contado do toque: nenhuma consulta nova ao DJEN começa depois
  * de PRAZO - 30 s (regra do historico.js), e cada consulta tem até 30 s. Com 55 s, as janelas
@@ -76,6 +83,11 @@ const TENTATIVA_MENU_FIXO_MS = 60 * 60 * 1000;
 export const SITUACAO_AGUARDANDO = "aguardando primeira consulta";
 /** Situação do processo que o DataJud ainda não conhece. O ciclo diário volta a procurar. */
 export const SITUACAO_NAO_LOCALIZADO = "Processo não localizado no DataJud (pode estar em segredo de justiça ou ainda não carregado).";
+/**
+ * Situação do processo de tribunal sem índice público no DataJud (STF, por exemplo). Desde a 1.1.0 o
+ * DJEN é a fonte principal: o processo é aceito, sem linha do tempo, e o DataJud nunca é consultado.
+ */
+export const SITUACAO_SEM_DATAJUD = m.SITUACAO_SEM_DATAJUD;
 const AVISO_ESTRANHO_MS = 6 * 60 * 60 * 1000;
 export const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
   "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
@@ -400,18 +412,6 @@ async function infoRetomada() {
   } catch (e) {
     return {};
   }
-}
-
-function camposDaConsulta(alias, resumo, ultimo, dataCons) {
-  return {
-    ativo: true,
-    tribunal: alias ? datajudReal.tribunalDoAlias(alias) : "",
-    ultimaVista: ultimo ? ultimo.dataHora : "",
-    ultimaDescricao: ultimo ? descreverMovimento(ultimo) : "",
-    ultimaCarga: (resumo && resumo.ultimaCarga) || "",
-    ultimaConsulta: dataCons,
-    situacao: "OK"
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -794,6 +794,11 @@ async function tratarBotao(dados, ctx, config) {
       if (!p) return botaoVencido(ctx);
       return telaLinhaDoTempo(ctx, p);
     }
+    case "p:pub": {
+      const p = await processoAtivo(arg);
+      if (!p) return botaoVencido(ctx);
+      return telaPublicacoesProcesso(ctx, p);
+    }
     case "p:ren": {
       const p = await processoAtivo(arg);
       if (!p) return botaoVencido(ctx);
@@ -1034,7 +1039,7 @@ async function telaProcessos(ctx, pagina) {
 
 async function telaProcesso(ctx, p) {
   return ctx.tela(m.msgTelaProcesso(p), [
-    [botao(R.linhaDoTempo, "p:lt:" + p.digitos)],
+    [botao(R.publicacoesProcesso, "p:pub:" + p.digitos), botao(R.linhaDoTempo, "p:lt:" + p.digitos)],
     [botao(R.renomear, "p:ren:" + p.digitos), botao(R.pararAcompanhar, "p:rem:" + p.digitos)],
     [botao(R.voltar, "m:proc:0")]
   ]);
@@ -1155,6 +1160,39 @@ async function abrirDoHistorico(ctx, id) {
 }
 
 /**
+ * p:pub:<d>: as 5 publicações mais recentes do processo no DJEN, pelo número. Consulta o DJEN na hora
+ * (fração de segundo) e guarda no cache, sem marcar como vista nem avisar; se o DJEN não responder,
+ * mostra o guardado com a ressalva. Os botões [1] a [5] abrem cada uma (h:v:<id>).
+ */
+async function telaPublicacoesProcesso(ctx, p) {
+  await ctx.responderBotao();
+  const pd = (ctx.deps && ctx.deps.processoDjen) || processoDjenReal;
+  let erro = null;
+  try {
+    const r = await pd.atualizarCache(p.digitos, { prazoMs: Date.now() + PUBLICACOES_PROCESSO_PRAZO_MS, timeoutMs: PUBLICACOES_PROCESSO_TIMEOUT_MS });
+    if (!r.ok) erro = r.erro || "O DJEN não respondeu agora.";
+  } catch (e) {
+    erro = "O DJEN não respondeu agora.";
+  }
+  let dados = { itens: [], total: null };
+  try { dados = await pd.doProcesso(p.digitos); } catch (e) { /* lista vazia */ }
+  const itens = (dados.itens || []).slice(0, PUBLICACOES_PROCESSO_MAX);
+  const teclado = [];
+  const numeros = [];
+  itens.forEach((it, n) => {
+    const id = idDoBotaoHistorico(it);
+    if (id) numeros.push(botao(String(n + 1), "h:v:" + id));
+  });
+  if (numeros.length) teclado.push(numeros);
+  teclado.push([botao(R.linhaDoTempo, "p:lt:" + p.digitos), botao(R.voltar, "p:ver:" + p.digitos)]);
+  teclado.push([botao(R.menu, "m:menu")]);
+  return ctx.tela(m.msgTelaPublicacoesProcesso({
+    cnj: cnjFormatar(p.digitos), apelido: p.apelido, itens: dados.itens || [], total: dados.total, erro,
+    maximo: PUBLICACOES_PROCESSO_MAX
+  }), teclado);
+}
+
+/**
  * p:lt:<d>: os movimentos mais recentes da linha do tempo guardada. Sem guardado, explica que a
  * consulta ao DataJud (cerca de um minuto) é feita na página Histórico da extensão.
  */
@@ -1166,7 +1204,7 @@ async function telaLinhaDoTempo(ctx, p) {
     await anotar("erro", "Linha do tempo: " + String(e && e.message ? e.message : e).slice(0, 300));
   }
   const teclado = [[botao(R.voltar, "p:ver:" + p.digitos), botao(R.menu, "m:menu")]];
-  if (!lt || !lt.guardado) return ctx.tela(m.msgLinhaDoTempoVazia(cnjFormatar(p.digitos), p.apelido), teclado);
+  if (!lt || !lt.guardado) return ctx.tela(m.msgLinhaDoTempoVazia(cnjFormatar(p.digitos), p.apelido, m.semDatajud(p)), teclado);
   return ctx.tela(m.msgLinhaDoTempo(Object.assign({}, lt, { apelido: lt.apelido || p.apelido || "" }), LINHA_DO_TEMPO_MAX), teclado);
 }
 
@@ -1199,11 +1237,10 @@ async function iniciarAcompanhar(ctx) {
 }
 
 /**
- * Número aceito: confere repetição, teto e tribunal (sem gastar a consulta ao DataJud) e pergunta
- * o apelido. Já acompanhado: diz e volta ao menu.
+ * Número aceito: confere repetição e teto e pergunta o apelido. Já acompanhado: diz e volta ao menu.
+ * Tribunal sem índice no DataJud também entra (o DJEN é a fonte principal).
  */
 async function perguntarApelido(ctx, digitos, idConversa) {
-  const dj = (ctx.deps && ctx.deps.datajud) || datajudReal;
   const cnj = cnjFormatar(digitos);
   const lista = await ler("processos");
   const existente = lista.find((p) => p.digitos === digitos);
@@ -1216,10 +1253,6 @@ async function perguntarApelido(ctx, digitos, idConversa) {
   if (lista.filter(ativo).length >= LIMITES.processos) {
     await encerrarConversa();
     return ctx.responder(m.msgCmdLimite("processos", LIMITES.processos), TECLADO_MENU_CURTO());
-  }
-  if (!dj.alias(digitos)) {
-    await encerrarConversa();
-    return ctx.responder(m.msgCmdTribunalNaoCoberto(cnj), TECLADO_MENU_CURTO());
   }
   const k = await iniciarConversa("acompanhar", "apelido", { digitos }, idConversa);
   return ctx.tela(m.msgPerguntaApelido(cnj), [[botao(R.pular, "f:pular:" + k), botao(R.cancelar, "f:cancelar:" + k)]]);
@@ -1241,11 +1274,15 @@ async function cmdAcompanharDireto(cmd, ctx) {
 }
 
 /**
- * Inclui um processo e grava a base atual do DataJud sem avisar o passado. Se o DataJud falhar,
- * o processo entra como "aguardando primeira consulta" e a rotina tenta depois.
+ * Inclui um processo e consulta o DJEN pelo número (fração de segundo): as publicações que já
+ * existem ficam marcadas como vistas, sem aviso, e a confirmação mostra a última e quantas há. O
+ * DataJud (classe, órgão e linha do tempo) vem depois, por deps.consultarDepois, sem segurar a
+ * resposta e sem aviso separado, salvo "não encontrado no DataJud e sem publicação no DJEN", que
+ * manda o aviso de número possivelmente errado com o botão Parar de acompanhar.
  */
 async function adicionarComConsulta(digitos, apelidoInformado, ctx, botoesFinais) {
   const dj = (ctx.deps && ctx.deps.datajud) || datajudReal;
+  const pd = (ctx.deps && ctx.deps.processoDjen) || processoDjenReal;
   const d = digitos;
   const cnj = cnjFormatar(d);
   const lista = await ler("processos");
@@ -1258,69 +1295,18 @@ async function adicionarComConsulta(digitos, apelidoInformado, ctx, botoesFinais
   if (ativos >= max) {
     return ctx.responder(m.msgCmdLimite("processos", max), TECLADO_MENU_CURTO());
   }
-  const alias = dj.alias(d);
-  if (!alias) {
-    return ctx.responder(m.msgCmdTribunalNaoCoberto(cnj), TECLADO_MENU_CURTO());
-  }
-
-  await ctx.responder("Consultando o DataJud, que costuma ser lento. Pode levar até 2 minutos.");
-  let consulta;
-  try {
-    consulta = await dj.consultar(d);
-  } catch (e) {
-    consulta = { ok: false, registros: [], erro: String(e && e.message ? e.message : e) };
-  }
-  const agoraIso = agora().toISOString();
+  // Tribunal sem índice no DataJud entra do mesmo jeito: o DJEN é a fonte principal.
+  const alias = dj.alias(d) || "";
   const apelido = apelidoInformado || (existente && existente.apelido) || "";
 
-  // O DataJud respondeu, mas não conhece o processo (segredo de justiça, processo recente, tribunal
-  // que ainda não enviou): o processo entra, como no painel, e o ciclo diário volta a procurar.
-  const naoLocalizado = !!(consulta && consulta.ok && (!consulta.registros || !consulta.registros.length));
-
-  let campos;
-  let info = { cnj, apelido, reativado: !!existente, max };
-  let resumo = null;
-  let ultimo = null;
-  if (naoLocalizado) {
-    campos = {
-      ativo: true,
-      tribunal: datajudReal.tribunalDoAlias(alias),
-      ultimaVista: "",
-      ultimaDescricao: "",
-      ultimaCarga: "",
-      ultimaConsulta: agoraIso,
-      situacao: SITUACAO_NAO_LOCALIZADO
-    };
-    Object.assign(campos, datajudReal.camposComResposta(null, agoraIso));
-  } else if (consulta && consulta.ok) {
-    // Grava o último movimento como "já visto": o passado não gera aviso.
-    const movs = dj.movimentos(consulta.registros);
-    resumo = dj.resumo(consulta.registros);
-    ultimo = movs.length ? movs[movs.length - 1] : null;
-    campos = Object.assign(camposDaConsulta(alias, resumo, ultimo, agoraIso), datajudReal.camposComResposta(null, agoraIso));
-  } else {
-    // DataJud sobrecarregado é a regra, não a exceção: o processo entra e a rotina tenta depois.
-    campos = {
-      ativo: true,
-      tribunal: datajudReal.tribunalDoAlias(alias),
-      ultimaVista: "",
-      ultimaDescricao: "",
-      ultimaCarga: "",
-      ultimaConsulta: "",
-      situacao: SITUACAO_AGUARDANDO
-    };
-    // Conta como primeiro dia sem resposta: a repescagem tenta de novo em algumas horas.
-    Object.assign(campos, datajudReal.camposSemResposta(null, agoraIso));
-    await anotar("aviso", "Acompanhar " + cnj + ": DataJud sem resposta (" + String((consulta && consulta.erro) || "sem detalhe").slice(0, 200) + "); processo guardado como aguardando primeira consulta.");
-  }
-
-  // Grava em fila, conferindo de novo o teto (duas rotinas podem ter mexido na lista).
+  // Grava em fila, conferindo de novo o teto (duas rotinas podem ter mexido na lista). O processo
+  // entra aguardando a primeira consulta ao DataJud; quem volta mantém a base que tinha.
   let estourou = false;
   let totalAtivos = 0;
   await atualizar("processos", (procs) => {
     const i = procs.findIndex((p) => p.digitos === d);
     if (i >= 0) {
-      const novo = Object.assign({}, procs[i], campos);
+      const novo = Object.assign({}, procs[i], { ativo: true, djenSemeadoEm: "", djenIncluidoEm: agora().toISOString() });
       if (apelidoInformado) novo.apelido = apelidoInformado;
       procs[i] = novo;
     } else {
@@ -1328,27 +1314,46 @@ async function adicionarComConsulta(digitos, apelidoInformado, ctx, botoesFinais
         estourou = true;
         return;
       }
-      procs.push(Object.assign({ digitos: d, apelido }, campos));
+      procs.push({
+        digitos: d, apelido, ativo: true, tribunal: alias ? datajudReal.tribunalDoAlias(alias) : "",
+        ultimaVista: "", ultimaDescricao: "", ultimaCarga: "", ultimaConsulta: "",
+        situacao: alias ? SITUACAO_AGUARDANDO : SITUACAO_SEM_DATAJUD, djenSemeadoEm: "",
+        djenIncluidoEm: agora().toISOString()
+      });
     }
     totalAtivos = procs.filter(ativo).length;
   });
   if (estourou) {
     return ctx.responder(m.msgCmdLimite("processos", max), TECLADO_MENU_CURTO());
   }
-  info.ativos = totalAtivos;
-  if (naoLocalizado) {
-    // Permite desistir na hora, se o número estava errado; sem tocar em nada, continua acompanhando.
-    return ctx.responder(m.msgCmdProcessoNaoLocalizado(info),
-      deResultado([[botao(R.pararAcompanhar, "p:remsim:" + d)], [botao(R.verProcessos, "m:proc:0"), botao(R.menu, "m:menu")]]));
+
+  // DJEN pelo número: semeia (sem aviso). Falhou, a rotina do DJEN semeia na próxima rodada.
+  let s;
+  try {
+    s = await pd.semear(d);
+  } catch (e) {
+    s = { ok: false, erro: String(e && e.message ? e.message : e) };
   }
-  if (campos.situacao === SITUACAO_AGUARDANDO) return ctx.responder(m.msgCmdProcessoAguardando(info), botoesFinais);
-  info = Object.assign(info, {
-    classe: resumo && resumo.classe,
-    orgao: resumo && resumo.orgao,
-    ultimo,
-    ultimaCarga: resumo && resumo.ultimaCarga
-  });
-  return ctx.responder(m.msgCmdProcessoAdicionado(info), botoesFinais);
+  if (!s.ok) await anotar("aviso", "Acompanhar " + cnj + ": DJEN sem resposta (" + String(s.erro || "sem detalhe").slice(0, 200) + "); a rotina semeia na próxima rodada.");
+  const info = { cnj, apelido, reativado: !!existente, max, ativos: totalAtivos, djen: s, semDatajud: !alias };
+  const r = await ctx.responder(m.msgCmdProcessoAdicionado(info), botoesFinais);
+
+  // DataJud depois, sem esperar: só o número possivelmente errado gera mensagem.
+  if (ctx.deps && typeof ctx.deps.consultarDepois === "function") {
+    let promessa = null;
+    try { promessa = ctx.deps.consultarDepois([d]); } catch (e) { /* o ciclo diário consulta */ }
+    if (promessa && typeof promessa.then === "function") {
+      promessa.then(async (res) => {
+        const nao = (res && Array.isArray(res.naoLocalizados)) ? res.naoLocalizados : [];
+        if (nao.includes(d)) {
+          await ctx.responder(m.msgCmdProcessoNaoLocalizado({ cnj, apelido }),
+            deResultado([[botao(R.pararAcompanhar, "p:remsim:" + d)], [botao(R.verProcessos, "m:proc:0"), botao(R.menu, "m:menu")]]));
+        }
+      }).catch(() => {});
+      if (ctx.deps.esperarConsultaDepois === true) await promessa.catch(() => {});
+    }
+  }
+  return r;
 }
 
 // ---------------------------------------------------------------------------
@@ -1375,8 +1380,8 @@ async function sugerirColados(ctx, numeros) {
 }
 
 /**
- * Inclui vários processos de uma vez, sem esperar o DataJud (que levaria minutos por processo):
- * cada um entra como aguardando a primeira consulta, que sai logo depois por deps.consultarDepois.
+ * Inclui vários processos de uma vez, sem esperar as consultas: cada um entra como aguardando a
+ * primeira consulta, e deps.consultarDepois semeia o DJEN (sem aviso) e consulta o DataJud em seguida.
  * O resultado vem numa mensagem só.
  */
 async function acompanharVarios(ctx, lista) {
@@ -1391,21 +1396,26 @@ async function acompanharVarios(ctx, lista) {
       const cnj = cnjFormatar(d);
       const i = procs.findIndex((p) => p.digitos === d);
       if (i >= 0 && ativo(procs[i])) { itens.push({ cnj, resultado: "ja" }); continue; }
+      // Tribunal sem índice no DataJud entra do mesmo jeito (o DJEN é a fonte principal), sem linha do tempo.
       let alias = "";
       try { alias = dj.alias(d) || ""; } catch (e) { alias = ""; }
-      if (!alias) { itens.push({ cnj, resultado: "tribunal" }); continue; }
       if (procs.filter(ativo).length >= max) { itens.push({ cnj, resultado: "limite" }); continue; }
       if (i >= 0) {
+        // Volta a ser acompanhado: semeado de novo, para as publicações da pausa não virem como novas.
         procs[i].ativo = true;
-        itens.push({ cnj, resultado: "retomado" });
-        if (!procs[i].ultimaConsulta) novos.push(d);
+        procs[i].djenSemeadoEm = "";
+        procs[i].djenIncluidoEm = agora().toISOString();
+        itens.push({ cnj, resultado: "retomado", semDatajud: !alias });
+        novos.push(d);
         continue;
       }
       procs.push({
-        digitos: d, apelido: "", ativo: true, tribunal: datajudReal.tribunalDoAlias(alias),
-        ultimaVista: "", ultimaDescricao: "", ultimaCarga: "", ultimaConsulta: "", situacao: SITUACAO_AGUARDANDO
+        digitos: d, apelido: "", ativo: true, tribunal: alias ? datajudReal.tribunalDoAlias(alias) : "",
+        ultimaVista: "", ultimaDescricao: "", ultimaCarga: "", ultimaConsulta: "",
+        situacao: alias ? SITUACAO_AGUARDANDO : SITUACAO_SEM_DATAJUD, djenSemeadoEm: "",
+        djenIncluidoEm: agora().toISOString()
       });
-      itens.push({ cnj, resultado: "incluido" });
+      itens.push({ cnj, resultado: "incluido", semDatajud: !alias });
       novos.push(d);
     }
     totalAtivos = procs.filter(ativo).length;

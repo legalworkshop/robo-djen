@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Robô DJEN",
-  "version": "1.0.0",
-  "description": "Avisa no Telegram e no navegador as publicações do DJEN na sua OAB e o andamento de processos. Gratuito, da The Legal Workshop.",
+  "version": "1.1.0",
+  "description": "Avisa no Telegram e no navegador as publicações do DJEN da sua OAB e dos processos que acompanha. Gratuito, da The Legal Workshop.",
   "minimum_chrome_version": "120",
   "homepage_url": "https://github.com/legalworkshop/robo-djen",
   "permissions": ["storage", "alarms", "notifications", "contextMenus"],

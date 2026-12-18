@@ -10,9 +10,12 @@
  * Formato do objeto "estado" aceito por msgResumoDiario e msgStatus (todos os campos opcionais):
  *   estado.djen     = { em: ISO, ok: true, novas: 0, erro: "" }
  *   estado.datajud  = { em: ISO, ok: true, consultados: 10, comNovidade: 2, falhas: 0, erro: "" }
+ *     (só no /situacao: desde a 1.1.0 o DataJud fica fora do resumo e não avisa nada)
  *   estado.datajudSemResposta = [{ digitos, apelido, desde: "AAAA-MM-DD" }] processos sem resposta do
- *     DataJud há 3 dias ou mais (datajud.semRespostaProlongada); falha mais curta não aparece
+ *     DataJud há 3 dias ou mais (datajud.semRespostaProlongada); só no /situacao
  *   estado.publicacoesHoje = número de publicações avisadas hoje (se faltar, usa djen.novas)
+ *   estado.publicacoesHojeOab, estado.publicacoesHojeProcesso = a mesma contagem por origem (pela
+ *     OAB; só pelo número de um processo acompanhado); estado.processosAcompanhados = quantos há
  *   estado.pausado, estado.versao, estado.oabs (["123456/SP"]), estado.processos (número),
  *   estado.horaResumo
  *
@@ -27,7 +30,7 @@ import {
 
 export const REPO_URL = "https://github.com/legalworkshop/robo-djen";
 export const DJEN_URL = "https://comunica.pje.jus.br/";
-export const VERSAO = "1.0.0";
+export const VERSAO = "1.1.0";
 
 /** Rodapé curto (boas-vindas, ajuda e resumo). Publicação individual não leva rodapé. */
 function rodape() {
@@ -40,9 +43,22 @@ function avisoFonte() {
 }
 
 /**
+ * Nome do processo acompanhado para os avisos: o apelido ou, sem ele, o número formatado.
+ * @param {{digitos?: string, apelido?: string}} acompanhado
+ */
+export function nomeAcompanhado(acompanhado) {
+  const a = acompanhado || {};
+  const ap = String(a.apelido || "").trim();
+  return ap ? resumirTexto(ap, 60) : cnjFormatar(a.digitos);
+}
+
+/**
  * Mensagem de uma publicação do DJEN.
  * @param {Object} pub publicação normalizada (tipo, tribunal, processo, orgao, classe,
- *   dataDisponibilizacao, texto)
+ *   dataDisponibilizacao, texto). Opcionais, gravados pela rotina: acompanhado ({ digitos, apelido }
+ *   do processo acompanhado a que ela pertence) e daMinhaOab (a OAB do advogado está entre as
+ *   destinatárias). Em processo acompanhado sai a linha "Processo acompanhado: <apelido ou número>";
+ *   achada só pelo número, sai também a nota de que a OAB não está entre as destinatárias.
  */
 export function msgPublicacao(pub) {
   const p = pub || {};
@@ -50,6 +66,12 @@ export function msgPublicacao(pub) {
   const tipo = p.tipo ? String(p.tipo) : "Publicação";
   const titulo = "<b>" + esc(tipo) + (p.tribunal ? " no " + esc(p.tribunal) : "") + "</b>";
   const linhas = [titulo, ""];
+  if (p.acompanhado && p.acompanhado.digitos) {
+    linhas.push("Processo acompanhado: <b>" + esc(nomeAcompanhado(p.acompanhado)) + "</b>");
+    if (p.daMinhaOab === false) {
+      linhas.push("<i>A sua OAB não está entre os destinatários; o robô achou a publicação pelo número do processo.</i>");
+    }
+  }
   const numero = p.processo || (p.processoDigitos ? cnjFormatar(p.processoDigitos) : "");
   if (numero) linhas.push("Processo: <code>" + esc(numero) + "</code>");
   if (p.orgao) linhas.push("Órgão: " + esc(p.orgao));
@@ -94,47 +116,6 @@ export function msgPublicacaoBotoes(pub) {
   return [linha];
 }
 
-/**
- * Aviso de andamento novo de um processo, pelo DataJud.
- * @param {string} processo número com 20 dígitos ou já formatado
- * @param {string} apelido nome que o advogado deu ao processo (pode ser vazio)
- * @param {Array<Object>} novos movimentos novos: { dataHora, codigo, nome, complementos, grau }
- * @param {Object=} resumo { classe, orgao, ultimaCarga }
- */
-export function msgMovimentos(processo, apelido, novos, resumo) {
-  const esc = escaparHtml;
-  const lista = novos || [];
-  const r = resumo || {};
-  const numero = cnjSoDigitos(processo).length === 20 ? cnjFormatar(processo) : String(processo || "");
-  const titulo = "<b>Andamento novo" + (apelido ? ": " + esc(apelido) : "") + "</b>";
-  const linhas = [titulo, "Processo: <code>" + esc(numero) + "</code>"];
-  if (r.classe) linhas.push("Classe: " + esc(r.classe));
-  if (r.orgao) linhas.push("Órgão: " + esc(r.orgao));
-  linhas.push("");
-  linhas.push("<i>Informação do DataJud (CNJ), que é um andamento e não uma intimação nem um prazo.</i>");
-  linhas.push("");
-  const maximo = 10;
-  for (let i = 0; i < lista.length && i < maximo; i++) {
-    const mov = lista[i];
-    const grau = mov.grau ? " (" + esc(grauTexto(mov.grau)) + ")" : "";
-    linhas.push(dataBr(mov.dataHora) + ": " + esc(descreverMovimento(mov)) + grau);
-    const comps = mov.complementos || [];
-    if (comps.length) linhas.push("   " + esc(resumirTexto(comps.join("; "), 200)));
-  }
-  if (lista.length > maximo) {
-    linhas.push("e mais " + (lista.length - maximo) + " andamentos. Veja o restante no sistema do tribunal.");
-  }
-  linhas.push("");
-  if (r.ultimaCarga) {
-    linhas.push("Última carga do tribunal no DataJud: " + dataBr(r.ultimaCarga) +
-      ". O DataJud pode atrasar semanas ou meses em relação ao tribunal, conforme o tribunal.");
-  } else {
-    linhas.push("O DataJud pode atrasar semanas ou meses em relação ao tribunal, conforme o tribunal.");
-  }
-  linhas.push("Para o que vale juridicamente, confira no sistema do tribunal.");
-  return linhas.join("\n");
-}
-
 /** Resumo diário, enviado uma vez por dia, inclusive quando não há novidade. */
 export function msgResumoDiario(estado) {
   const e = estado || {};
@@ -145,13 +126,26 @@ export function msgResumoDiario(estado) {
     linhas.push("Período sem consulta, a conferir direto no DJEN: de " + dataBr(e.ultimaLacuna.de) + " a " +
       dataBr(e.ultimaLacuna.ate) + ".");
   }
-  linhas.push(linhaDatajud(e));
-  for (const l of linhasSemResposta(e)) linhas.push(l);
   linhas.push("");
   linhas.push(avisoFonte());
   linhas.push("");
   linhas.push(rodape());
   return linhas.join("\n");
+}
+
+/**
+ * Origem das publicações novas de hoje, entre parênteses e com espaço antes: " (2 pela OAB, 1 em
+ * processos acompanhados)". Vazio quando não há processo acompanhado nem publicação achada por ele,
+ * ou quando não há contagem por origem. Serve ao Telegram e à notificação (só números e texto fixo).
+ */
+export function origemDasNovas(estado) {
+  const e = estado || {};
+  const porOab = Number(e.publicacoesHojeOab);
+  const porProcesso = Number(e.publicacoesHojeProcesso);
+  if (!Number.isFinite(porOab) || !Number.isFinite(porProcesso)) return "";
+  if (porOab + porProcesso === 0) return "";
+  if (!(Number(e.processosAcompanhados) > 0) && porProcesso === 0) return "";
+  return " (" + porOab + " pela OAB, " + porProcesso + " em processos acompanhados)";
 }
 
 /** Linha do resumo sobre a consulta ao DJEN. */
@@ -176,25 +170,21 @@ function linhaDjen(estado, h) {
     return "DJEN: consulta feita " + quando + ", nenhuma publicação nova." + aviso;
   }
   return "DJEN: consulta feita " + quando + ", " + novas +
-    (novas === 1 ? " publicação nova avisada." : " publicações novas avisadas.") + aviso;
+    (novas === 1 ? " publicação nova avisada" : " publicações novas avisadas") + origemDasNovas(estado) + "." + aviso;
 }
 
 /**
- * Linha do resumo sobre o DataJud (uma linha só). Falha passageira do DataJud não é notícia: a
- * linha diz só o que foi conferido, e o robô tenta de novo sozinho. Processo sem resposta há 3
- * dias ou mais sai em linha própria (linhasSemResposta).
+ * Linha do /situacao sobre o DataJud (uma linha só), que desde a 1.1.0 só alimenta a linha do
+ * tempo e não avisa nada. Falha passageira não é notícia; processo sem resposta há 3 dias ou mais
+ * sai em linha própria (linhasSemResposta).
  */
 function linhaDatajud(estado) {
   const j = estado.datajud;
-  if (!j || !j.em) return "DataJud: ainda sem consulta de andamentos.";
+  if (!j || !j.em) return "DataJud (linha do tempo, sem aviso): ainda sem consulta.";
   const dia = dataBr(dataDoInstante(j.em));
-  const comNovidade = Number(j.comNovidade || 0);
   const consultados = Number(j.consultados || 0);
-  if (consultados === 0 && comNovidade === 0) return "DataJud: última consulta em " + dia + ", nenhum andamento novo avisado.";
-  let base = "DataJud: última consulta em " + dia + ", " + consultados +
-    (consultados === 1 ? " processo conferido" : " processos conferidos");
-  base += comNovidade > 0 ? ", " + comNovidade + " com andamento novo." : ", sem andamento novo.";
-  return base;
+  return "DataJud (linha do tempo, sem aviso): última consulta em " + dia + ", " + consultados +
+    (consultados === 1 ? " processo conferido." : " processos conferidos.");
 }
 
 /** Até 5 processos citados pelo nome; acima disso, a contagem dos demais. */
@@ -219,6 +209,24 @@ function linhasSemResposta(estado) {
   }
   return linhas;
 }
+
+/**
+ * Motivo da falha quando o lote de processos acompanhados fica para depois rodada após rodada sem
+ * consultar nenhum (rotinas.LOTES_SEM_PROGRESSO_FALHA): vai para msgFalhaDjen e para o painel.
+ */
+export function erroDjenLimitando(n) {
+  const qtd = Number(n) || 0;
+  return "O DJEN está limitando as consultas pelo número do processo, e " +
+    (qtd === 1 ? "1 processo acompanhado ficou" : qtd + " processos acompanhados ficaram") +
+    " sem conferência nas últimas rodadas. O robô continua tentando.";
+}
+
+/**
+ * Explicação de quando o navegador não tem espaço para o robô guardar o que já avisou: o robô para
+ * de avisar na rodada, para não repetir aviso (falhaEnvio da rotina do DJEN).
+ */
+export const ERRO_SEM_ESPACO = "O navegador ficou sem espaço para o robô guardar quais publicações já avisou. " +
+  "Para não repetir aviso, o robô parou nesta rodada e tenta de novo na próxima.";
 
 /** Aviso de que a consulta ao DJEN falhou. */
 export function msgFalhaDjen(erro) {
@@ -288,16 +296,16 @@ export function msgBoasVindas(nomeAdvogado) {
   const linhas = [
     "<b>Olá" + (nome ? nome + "," : ",") + " o seu Robô DJEN está conectado!</b>",
     "",
-    "Eu aviso aqui, no Telegram, as publicações do DJEN que saírem na sua OAB, " +
-      "e posso acompanhar o andamento de processos que você indicar.",
+    "Eu aviso aqui, no Telegram, as publicações do DJEN que saírem na sua OAB e as de cada processo " +
+      "que você acompanhar, pelo número, mesmo sem a sua OAB.",
     "",
     "O que eu não faço: não cubro intimação pessoal, nem o Domicílio Judicial Eletrônico, " +
-      "nem intimação feita dentro do sistema do tribunal. O andamento vem do DataJud, que pode " +
-      "atrasar semanas ou meses.",
+      "nem intimação feita dentro do sistema do tribunal. A linha do tempo do DataJud fica para " +
+      "consulta e chega com semanas ou meses de atraso.",
     "",
     "A consulta é pela OAB: publicação em que o tribunal não informou a sua OAB como destinatária " +
-      "(por exemplo, cadastro sem OAB ou com OAB de outra seccional) não chega aqui. Confira no DJEN " +
-      "também pelo seu nome.",
+      "(por exemplo, cadastro sem OAB ou com OAB de outra seccional) não chega aqui, salvo nos processos " +
+      "que você acompanha, que são consultados também pelo número. Confira no DJEN também pelo seu nome.",
     "",
     "A consulta só acontece com o navegador aberto neste computador. Ao abrir, o robô recupera os " +
       "últimos 7 dias.",
@@ -318,8 +326,9 @@ export function msgAjuda() {
   const linhas = [
     "<b>Como usar o Robô DJEN</b>",
     "",
-    "Eu aviso aqui as publicações do DJEN que saírem na sua OAB e o andamento, pelo DataJud, dos " +
-      "processos que você acompanha.",
+    "Eu aviso aqui as publicações do DJEN que saírem na sua OAB e as de cada processo que você " +
+      "acompanha, pelo número. A linha do tempo do DataJud fica para consulta, com atraso de semanas " +
+      "ou meses.",
     "",
     "Envie /menu, ou toque no botão Menu ao lado do campo de texto, e escolha pelos botões. Também " +
       "vale colar um número de processo em qualquer mensagem: eu pergunto se você quer acompanhá-lo.",
@@ -402,71 +411,81 @@ export function msgCmdLimite(tipo, max) {
     "pare de acompanhar um antes, em Processos acompanhados, no menu.";
 }
 
-export function msgCmdTribunalNaoCoberto(cnj) {
-  return "Não sei em qual tribunal consultar o processo <code>" + esc(cnj) + "</code> no DataJud, " +
-    "então não o adicionei. As publicações dele continuam chegando pelo DJEN, se saírem na sua OAB.";
-}
-
 /**
- * Processo incluído, mas o DataJud não o conhece (ainda). info: { cnj, apelido, reativado, ativos, max }
+ * Aviso posterior ao cadastro: o DataJud respondeu não ter o processo, e o DJEN não tem publicação
+ * dele. Número possivelmente errado. info: { cnj, apelido }
  */
 export function msgCmdProcessoNaoLocalizado(info) {
   const linhas = [];
-  linhas.push("<b>" + (info.reativado ? "Acompanhamento retomado" : "Processo adicionado") + "</b>");
+  linhas.push("<b>Confira o número do processo</b>");
   linhas.push("<code>" + esc(info.cnj) + "</code>" + (info.apelido ? " (" + esc(info.apelido) + ")" : ""));
   linhas.push("");
-  linhas.push("O DataJud respondeu, mas não tem registro deste processo. Isso acontece com número digitado errado, " +
-    "processo em segredo de justiça, processo muito recente ou tribunal que ainda não enviou os dados. Confira o número.");
-  linhas.push("Se o número estiver certo, pode deixar: o robô continua acompanhando e volta a procurar uma vez por dia. " +
-    "Quando o DataJud trouxer o processo, o andamento encontrado vira o ponto de partida e aviso só os seguintes. " +
-    "Se estiver errado, toque em Parar de acompanhar.");
-  linhas.push("Acompanhando " + info.ativos + " de " + info.max + " processos.");
+  linhas.push("O DataJud respondeu que não tem registro deste processo, e o DJEN não tem publicação dele. Isso acontece " +
+    "com número digitado errado, processo em segredo de justiça, processo muito recente ou tribunal que ainda não enviou os dados.");
+  linhas.push("Se o número estiver certo, pode deixar: o robô continua acompanhando e avisa a primeira publicação que sair " +
+    "no DJEN. Se estiver errado, toque em Parar de acompanhar.");
   return linhas.join("\n");
 }
 
 /**
- * Processo adicionado com a base atual gravada.
- * info: { cnj, apelido, classe, orgao, ultimo (movimento), ultimaCarga (ISO), reativado, ativos, max }
+ * Linhas sobre o DJEN na confirmação do cadastro. s: retorno de processoDjen.semear
+ * ({ ok, total, ultima }). html: com marcação do Telegram.
+ */
+function linhasDjenCadastro(s, html) {
+  const e = html ? esc : (v) => String(v === null || v === undefined ? "" : v);
+  const x = s || {};
+  if (!x.ok) {
+    return ["O DJEN não respondeu agora. Na próxima consulta, o robô marca como vistas as publicações que já existem " +
+      "e passa a avisar as novas."];
+  }
+  const total = Number(x.total) || 0;
+  if (!total || !x.ultima) {
+    return ["Ainda sem publicação no DJEN. O robô avisa a primeira que sair, com ou sem a sua OAB."];
+  }
+  const u = x.ultima;
+  const detalhes = [u.tipo, u.orgao].filter(Boolean).map((v) => e(resumirTexto(v, 80))).join(", ");
+  return [
+    (total === 1 ? "No DJEN há 1 publicação dele" : "No DJEN há " + total + " publicações dele") +
+      "; a última em " + dataBr(u.dataDisponibilizacao) + (detalhes ? " (" + detalhes + ")" : "") + ".",
+    (total === 1 ? "Ela ficou marcada como vista" : "Elas ficaram marcadas como vistas") +
+      ", e o robô avisa cada publicação nova, com ou sem a sua OAB."
+  ];
+}
+
+/**
+ * Frase do processo de tribunal sem índice no DataJud (STF, por exemplo), que desde a 1.1.0 entra
+ * do mesmo jeito, porque o DJEN é a fonte principal. É também a situação gravada no processo
+ * (comandos.SITUACAO_SEM_DATAJUD), que as telas mostram no lugar da do DataJud.
+ */
+export const FRASE_SEM_DATAJUD = "O DataJud não cobre este tribunal, então este processo fica sem linha do tempo.";
+export const SITUACAO_SEM_DATAJUD = FRASE_SEM_DATAJUD;
+
+/**
+ * Texto simples da confirmação do cadastro no painel e nas configurações. s: retorno de semear;
+ * semDatajud: o tribunal não tem índice no DataJud.
+ */
+export function textoCadastroDjen(s, reativado, semDatajud) {
+  const linhas = [reativado ? "Processo voltou à lista de acompanhados." : "Processo incluído."];
+  for (const l of linhasDjenCadastro(s, false)) linhas.push(l);
+  linhas.push(semDatajud ? FRASE_SEM_DATAJUD : "A linha do tempo do DataJud chega depois, só para consulta.");
+  return linhas.join(" ");
+}
+
+/**
+ * Processo adicionado no Telegram. info: { cnj, apelido, reativado, ativos, max, djen (retorno de
+ * processoDjen.semear) }
  */
 export function msgCmdProcessoAdicionado(info) {
   const linhas = [];
   linhas.push("<b>" + (info.reativado ? "Acompanhamento retomado" : "Processo adicionado") + "</b>");
   linhas.push("<code>" + esc(info.cnj) + "</code>" + (info.apelido ? " (" + esc(info.apelido) + ")" : ""));
-  if (info.classe) linhas.push("Classe: " + esc(info.classe));
-  if (info.orgao) linhas.push("Órgão: " + esc(info.orgao));
-  if (info.ultimo) {
-    const data = dataBr(String(info.ultimo.dataHora).slice(0, 10));
-    linhas.push("Último andamento registrado: " + esc(descreverMovimento(info.ultimo)) + ", em " + data + ".");
-  } else {
-    linhas.push("O DataJud ainda não tem andamentos registrados para este processo.");
-  }
-  if (info.ultimaCarga) {
-    linhas.push("Última atualização do tribunal no DataJud: " + dataBr(String(info.ultimaCarga).slice(0, 10)) + ".");
-  }
   linhas.push("");
-  linhas.push("A partir de agora aviso só os andamentos novos. O DataJud pode atrasar semanas ou meses " +
-    "em relação ao tribunal, conforme o tribunal, por isso este aviso é auxiliar e não substitui a consulta " +
-    "ao processo nem as publicações do DJEN.");
-  linhas.push("Os andamentos são conferidos uma vez por dia, com o navegador aberto, e alguns processos por vez, " +
-    "porque o DataJud é lento.");
-  linhas.push("Acompanhando " + info.ativos + " de " + info.max + " processos.");
-  return linhas.join("\n");
-}
-
-/**
- * Processo adicionado sem consulta ao DataJud, que não respondeu: fica "aguardando primeira consulta".
- * info: { cnj, apelido, reativado, ativos, max }
- */
-export function msgCmdProcessoAguardando(info) {
-  const linhas = [];
-  linhas.push("<b>" + (info.reativado ? "Acompanhamento retomado" : "Processo adicionado") + "</b>");
-  linhas.push("<code>" + esc(info.cnj) + "</code>" + (info.apelido ? " (" + esc(info.apelido) + ")" : ""));
+  for (const l of linhasDjenCadastro(info.djen, true)) linhas.push(l);
   linhas.push("");
-  linhas.push("O DataJud, base de andamentos do CNJ, não respondeu agora. Ele costuma ficar lento ou sobrecarregado. " +
-    "Deixei o processo na lista como aguardando a primeira consulta, e o robô tenta de novo sozinho nas próximas horas.");
-  linhas.push("O que o DataJud trouxer nessa primeira consulta vira o ponto de partida: aviso só os andamentos " +
-    "que aparecerem depois. O DataJud pode atrasar semanas ou meses em relação ao tribunal, conforme o tribunal, " +
-    "e este aviso não substitui a consulta ao processo nem as publicações do DJEN.");
+  linhas.push("A consulta ao DJEN é feita três vezes por dia, com o navegador aberto. " + (info.semDatajud
+    ? FRASE_SEM_DATAJUD
+    : "A linha do tempo do DataJud (classe, órgão e andamentos) chega depois, para consulta no botão Linha do tempo; " +
+      "ela atrasa semanas ou meses e não gera aviso."));
   linhas.push("Acompanhando " + info.ativos + " de " + info.max + " processos.");
   return linhas.join("\n");
 }
@@ -508,7 +527,7 @@ export function msgCmdSemOabs() {
 }
 
 export function msgCmdPausado() {
-  return "Robô pausado. Não envio mais publicações, andamentos nem o resumo diário até você tocar em " +
+  return "Robô pausado. Não envio mais publicações nem o resumo diário até você tocar em " +
     "Retomar avisos, no menu, ou enviar /retomar. Sem o resumo, o silêncio não quer dizer que não houve publicação. " +
     "Durante a pausa as publicações continuam saindo no DJEN, então consulte-o direto, em " + DJEN_URL;
 }
@@ -613,7 +632,8 @@ export const ROTULOS = {
   maisAntigas: "Mais antigas",
   maisRecentes: "Mais recentes",
   buscarDeNovo: "Buscar de novo",
-  linhaDoTempo: "Linha do tempo"
+  linhaDoTempo: "Linha do tempo",
+  publicacoesProcesso: "Publicações"
 };
 
 /** Comandos do botão Menu do Telegram (setMyCommands), nesta ordem. */
@@ -669,8 +689,8 @@ export function msgTelaProcessos(info) {
 
 export function msgTelaProcessosVazia() {
   return "<b>Processos acompanhados</b>\n" +
-    "Você ainda não acompanha nenhum processo. Acompanhar é receber aqui o andamento novo que o DataJud " +
-    "registrar, conferido uma vez por dia. O DataJud pode atrasar semanas ou meses em relação ao tribunal.";
+    "Você ainda não acompanha nenhum processo. Acompanhar é receber aqui cada publicação nova do processo no " +
+    "DJEN, pelo número, com ou sem a sua OAB. A linha do tempo do DataJud fica para consulta.";
 }
 
 /** Rótulo do botão de um processo na lista: o apelido ou o número formatado. */
@@ -680,17 +700,38 @@ export function rotuloProcesso(p) {
   return cnjFormatar(p && p.digitos);
 }
 
-/** Detalhe de um processo. p: { digitos, apelido, tribunal, ultimaVista, ultimaDescricao, ultimaConsulta, situacao } */
+/** Linha do DJEN no detalhe do processo, a partir de djenUltima e djenSemeadoEm. */
+function linhaDjenProcesso(x) {
+  if (x.djenUltima && x.djenUltima.data) {
+    const u = x.djenUltima;
+    const detalhes = [u.tipo, u.orgao].filter(Boolean).map((v) => esc(resumirTexto(v, 80))).join(", ");
+    return "Última publicação no DJEN: " + dataBr(u.data) + (detalhes ? " (" + detalhes + ")" : "") + ".";
+  }
+  if (x.djenSemeadoEm) return "Ainda sem publicação no DJEN.";
+  return "Publicações no DJEN: aguardando a primeira consulta pelo número.";
+}
+
+/**
+ * Detalhe de um processo. p: { digitos, apelido, tribunal, djenUltima, djenSemeadoEm, ultimaVista,
+ * ultimaDescricao, ultimaConsulta, situacao }
+ */
 export function msgTelaProcesso(p) {
   const x = p || {};
   const linhas = ["<b>Processo</b> <code>" + esc(cnjFormatar(x.digitos)) + "</code>"];
   linhas.push(x.apelido ? "Apelido: " + esc(x.apelido) : "Sem apelido.");
   if (x.tribunal) linhas.push("Tribunal: " + esc(x.tribunal));
+  linhas.push(linhaDjenProcesso(x));
+  linhas.push("O robô avisa cada publicação nova deste processo no DJEN.");
+  linhas.push("");
   if (x.ultimaDescricao) {
     const data = x.ultimaVista ? ", em " + dataBr(String(x.ultimaVista).slice(0, 10)) : "";
-    linhas.push("Último andamento visto: " + esc(x.ultimaDescricao) + data + ".");
+    linhas.push("Último andamento no DataJud: " + esc(x.ultimaDescricao) + data + ".");
   }
   const sit = String(x.situacao || "");
+  if (semDatajud(x)) {
+    linhas.push(FRASE_SEM_DATAJUD);
+    return linhas.join("\n");
+  }
   if (/^aguardando/i.test(sit)) {
     linhas.push("Situação: aguardando a primeira consulta ao DataJud.");
   } else if (sit && sit !== "OK") {
@@ -699,6 +740,39 @@ export function msgTelaProcesso(p) {
     linhas.push("O DataJud ainda não tem andamentos registrados para este processo.");
   }
   if (x.ultimaConsulta) linhas.push("Última consulta ao DataJud: " + dataBr(String(x.ultimaConsulta).slice(0, 10)) + ".");
+  linhas.push("<i>O DataJud atrasa semanas ou meses e não gera aviso.</i>");
+  return linhas.join("\n");
+}
+
+/**
+ * Tela "Publicações" do processo no Telegram: as mais recentes do DJEN pelo número.
+ * info: { cnj, apelido, itens (ItemProcesso enfeitado), total, erro, maximo }
+ */
+export function msgTelaPublicacoesProcesso(info) {
+  const i = info || {};
+  const itens = Array.isArray(i.itens) ? i.itens : [];
+  const max = Number(i.maximo) || 5;
+  const linhas = ["<b>Publicações</b> <code>" + esc(i.cnj) + "</code>" + (i.apelido ? " (" + esc(i.apelido) + ")" : "")];
+  if (!itens.length) {
+    linhas.push(i.erro ? "Não há publicações guardadas deste processo." : "O DJEN não tem publicação deste processo.");
+  } else {
+    const total = Number(i.total);
+    linhas.push(itens.length > max || (Number.isFinite(total) && total > max)
+      ? "As " + max + " mais recentes no DJEN" + (Number.isFinite(total) && total > 0 ? ", de " + total : "") + ". Toque no número para abrir."
+      : "Da mais recente para a mais antiga. Toque no número para abrir.");
+    linhas.push("");
+    itens.slice(0, max).forEach((it, n) => {
+      const partes = [dataBr(it.data)];
+      if (it.tribunal) partes.push(esc(resumirTexto(it.tribunal, 20)));
+      partes.push(esc(resumirTexto(it.tipo || "Publicação", 40)));
+      if (it.orgao) partes.push(esc(resumirTexto(it.orgao, 60)));
+      linhas.push("<b>" + (n + 1) + ".</b> " + partes.join(" · "));
+    });
+  }
+  if (i.erro) {
+    linhas.push("");
+    linhas.push("<i>Atenção: " + esc(resumirTexto(i.erro, 200)) + " A lista mostra o que estava guardado; confira direto no DJEN: " + DJEN_URL + "</i>");
+  }
   return linhas.join("\n");
 }
 
@@ -741,20 +815,24 @@ export function msgConfirmarColados(n, ignorados, invalidos) {
 
 /**
  * Resultado de vários números colados, numa mensagem só.
- * itens: [{ cnj, resultado: "incluido" | "retomado" | "ja" | "tribunal" | "limite" }], ativos, max
+ * itens: [{ cnj, resultado: "incluido" | "retomado" | "ja" | "limite", semDatajud? }], ativos, max
+ *   semDatajud: tribunal sem índice no DataJud (entra, sem linha do tempo)
  */
 export function msgResultadoColados(itens, ativos, max) {
   const frases = {
-    incluido: "incluído; a primeira consulta ao DataJud sai em seguida.",
+    incluido: "incluído.",
     retomado: "acompanhamento retomado.",
     ja: "já estava na lista.",
-    tribunal: "não incluído, porque o tribunal não está no DataJud.",
     limite: "não incluído, porque a lista chegou ao limite de " + max + " processos."
   };
   const linhas = ["<b>Processos colados</b>", ""];
-  for (const it of itens || []) linhas.push("<code>" + esc(it.cnj) + "</code>: " + (frases[it.resultado] || esc(it.resultado)));
+  for (const it of itens || []) {
+    linhas.push("<code>" + esc(it.cnj) + "</code>: " + (frases[it.resultado] || esc(it.resultado)) +
+      (it.semDatajud ? " O DataJud não cobre este tribunal, então ele fica sem linha do tempo." : ""));
+  }
   linhas.push("");
-  linhas.push("O andamento que o DataJud trouxer na primeira consulta vira o ponto de partida: aviso só os seguintes. " +
+  linhas.push("As publicações que já existem no DJEN ficam marcadas como vistas, e o robô avisa cada publicação nova " +
+    "destes processos. A linha do tempo do DataJud chega depois, só para consulta. " +
     "Acompanhando " + ativos + " de " + max + " processos.");
   return linhas.join("\n");
 }
@@ -766,14 +844,14 @@ export function msgResultadoColados(itens, ativos, max) {
 export function msgColadosNaoLocalizados(cnjs) {
   const lista = Array.isArray(cnjs) ? cnjs : [];
   const linhas = [lista.length === 1
-    ? "<b>Processo não encontrado no DataJud</b>"
-    : "<b>" + lista.length + " processos não encontrados no DataJud</b>", ""];
+    ? "<b>Confira o número do processo</b>"
+    : "<b>Confira o número de " + lista.length + " processos</b>", ""];
   for (const c of lista) linhas.push("<code>" + esc(c) + "</code>");
   linhas.push("");
-  linhas.push("O DataJud respondeu, mas não tem registro " + (lista.length === 1 ? "deste processo" : "destes processos") +
-    ". Isso acontece com número digitado errado, segredo de justiça ou tribunal que ainda não enviou os dados. " +
-    "Se o número estiver certo, pode deixar: o robô continua procurando uma vez por dia. Se estiver errado, " +
-    "abra o processo em Ver processos e toque em Parar de acompanhar.");
+  linhas.push("O DataJud respondeu que não tem registro " + (lista.length === 1 ? "deste processo" : "destes processos") +
+    ", e o DJEN não tem publicação " + (lista.length === 1 ? "dele" : "deles") + ". Isso acontece com número digitado errado, " +
+    "segredo de justiça ou tribunal que ainda não enviou os dados. Se o número estiver certo, pode deixar: o robô avisa a " +
+    "primeira publicação que sair. Se estiver errado, abra o processo em Ver processos e toque em Parar de acompanhar.");
   return linhas.join("\n");
 }
 
@@ -796,7 +874,7 @@ export function msgApelidoTirado(cnj) {
 
 export function msgConfirmarRemover(cnj, apelido) {
   return "Parar de acompanhar <code>" + esc(cnj) + "</code>" + (apelido ? " (" + esc(apelido) + ")" : "") +
-    "? O histórico de andamentos dele deixa de ser consultado.";
+    "? O robô deixa de avisar as publicações dele.";
 }
 
 /** oabs: [{ oab, uf, ativa }] */
@@ -987,17 +1065,27 @@ export function msgLinhaDoTempo(lt, maximo) {
   }
   linhas.push("");
   linhas.push((x.ultimaCarga ? "Última carga do tribunal no DataJud: " + dataBr(x.ultimaCarga) + ". " : "") +
-    "O DataJud pode atrasar semanas ou meses em relação ao tribunal. Para atualizar, abra a página Histórico da extensão, " +
-    "aba Andamentos, e clique em Atualizar pelo DataJud.");
+    "O DataJud pode atrasar semanas ou meses em relação ao tribunal e não gera aviso. O robô atualiza a linha do tempo " +
+    "uma vez por dia; para atualizar agora, abra a página Histórico da extensão, aba Processos, e clique em Atualizar pelo DataJud.");
   return linhas.join("\n");
 }
 
-/** Processo sem linha do tempo guardada: a consulta é feita na página Histórico da extensão. */
-export function msgLinhaDoTempoVazia(cnj, apelido) {
-  return "<b>Linha do tempo</b> <code>" + esc(cnj) + "</code>" + (apelido ? " (" + esc(apelido) + ")" : "") + "\n" +
-    "Ainda não há linha do tempo guardada deste processo. Para buscá-la, abra no navegador a página Histórico da " +
-    "extensão, aba Andamentos, e clique em Atualizar pelo DataJud. A consulta leva cerca de um minuto, por isso é " +
-    "feita no computador e não por aqui; depois dela, a linha do tempo aparece também neste botão.";
+/** O processo é de tribunal sem índice no DataJud (situação gravada no cadastro)? Pura. */
+export function semDatajud(p) {
+  return !!p && p.situacao === SITUACAO_SEM_DATAJUD;
+}
+
+/**
+ * Processo sem linha do tempo guardada: a consulta é feita na página Histórico da extensão. Com
+ * semDatajud, diz que o DataJud não cobre o tribunal do processo.
+ */
+export function msgLinhaDoTempoVazia(cnj, apelido, semIndice) {
+  const cabeca = "<b>Linha do tempo</b> <code>" + esc(cnj) + "</code>" + (apelido ? " (" + esc(apelido) + ")" : "") + "\n";
+  if (semIndice) return cabeca + FRASE_SEM_DATAJUD + " As publicações dele no DJEN estão no botão Publicações.";
+  return cabeca +
+    "Ainda não há linha do tempo guardada deste processo. O robô consulta o DataJud uma vez por dia e guarda o que vier; " +
+    "para buscar agora, abra no navegador a página Histórico da extensão, aba Processos, e clique em Atualizar pelo DataJud. " +
+    "A consulta leva cerca de um minuto, por isso é feita no computador e não por aqui.";
 }
 
 // ---------------------------------------------------------------------------
@@ -1016,7 +1104,12 @@ export function notificacaoPublicacao(pub) {
   const titulo = (intimacao ? "Nova intimação" : "Nova publicação") + trib;
   const numero = p.processo || (p.processoDigitos ? cnjFormatar(p.processoDigitos) : "");
   const partes = [];
-  if (numero) partes.push("Processo " + numero);
+  if (p.acompanhado && p.acompanhado.digitos) {
+    partes.push("Processo acompanhado: " + nomeAcompanhado(p.acompanhado));
+    if (String(p.acompanhado.apelido || "").trim() && numero) partes.push("Processo " + numero);
+  } else if (numero) {
+    partes.push("Processo " + numero);
+  }
   if (!intimacao && p.tipo) partes.push(resumirTexto(p.tipo, 60));
   if (p.orgao) partes.push(resumirTexto(p.orgao, 80));
   return { titulo, corpo: partes.join("\n") || "Abra o painel do Robô DJEN para ver a publicação." };
@@ -1092,17 +1185,17 @@ export const BOTAO_PARAR = "Parar de acompanhar";
 export function notificacaoProcessoIncluido(cnj, retomado) {
   return {
     titulo: retomado ? "Robô DJEN: acompanhamento retomado" : "Robô DJEN: processo incluído",
-    corpo: "Processo " + cnj + ". O andamento que o DataJud trouxer na primeira consulta vira o ponto de partida; " +
-      "o robô avisa só os seguintes."
+    corpo: "Processo " + cnj + ". As publicações que já existem no DJEN ficam marcadas como vistas; " +
+      "o robô avisa cada publicação nova."
   };
 }
 
-/** O DataJud respondeu sem o processo, na primeira consulta depois do menu de contexto. */
+/** O DataJud respondeu sem o processo, e o DJEN não tem publicação dele (primeira consulta depois do cadastro). */
 export function notificacaoProcessoNaoLocalizado(cnj) {
   return {
-    titulo: "Robô DJEN: processo não encontrado no DataJud",
-    corpo: "Processo " + cnj + ". Confira o número: pode estar errado, em segredo de justiça ou ainda não enviado pelo tribunal. " +
-      "Se estiver certo, o robô continua procurando; se não, use Parar de acompanhar."
+    titulo: "Robô DJEN: confira o número do processo",
+    corpo: "Processo " + cnj + ". Nem o DataJud nem o DJEN têm registro dele: pode estar errado, em segredo de justiça ou ainda não enviado pelo tribunal. " +
+      "Se estiver certo, o robô avisa a primeira publicação; se não, use Parar de acompanhar."
   };
 }
 
@@ -1110,8 +1203,8 @@ export function notificacaoProcessoNaoLocalizado(cnj) {
 export function notificacaoNaoLocalizadosLote(cnjs) {
   const lista = Array.isArray(cnjs) ? cnjs : [];
   return {
-    titulo: lista.length === 1 ? "Robô DJEN: 1 processo não encontrado no DataJud" : "Robô DJEN: " + lista.length + " processos não encontrados no DataJud",
-    corpo: resumirTexto(lista.join(", "), 120) + ". Confira os números. Os que estiverem errados saem pela lista de processos do painel do robô."
+    titulo: lista.length === 1 ? "Robô DJEN: confira o número de 1 processo" : "Robô DJEN: confira o número de " + lista.length + " processos",
+    corpo: resumirTexto(lista.join(", "), 120) + ". Nem o DataJud nem o DJEN têm registro deles. Os que estiverem errados saem pela lista de processos do painel do robô."
   };
 }
 
@@ -1127,14 +1220,13 @@ export function notificacaoProcessoParado(cnj) {
   return { titulo: "Robô DJEN: acompanhamento encerrado", corpo: "Parei de acompanhar o processo " + cnj + "." };
 }
 
-/** Vários números selecionados. c: { incluidos, retomados, ja, tribunal, limite, invalidos, ignorados } */
+/** Vários números selecionados. c: { incluidos, retomados, ja, limite, invalidos, ignorados } */
 export function notificacaoProcessosLote(c) {
   const x = c || {};
   const novos = (x.incluidos || 0) + (x.retomados || 0);
   const partes = [];
   if (novos) partes.push(plural(novos, "processo incluído", "processos incluídos") + ".");
   if (x.ja) partes.push(plural(x.ja, "já estava na lista", "já estavam na lista") + ".");
-  if (x.tribunal) partes.push(plural(x.tribunal, "ficou de fora porque o tribunal não está no DataJud", "ficaram de fora porque o tribunal não está no DataJud") + ".");
   if (x.limite) partes.push(plural(x.limite, "ficou de fora pelo limite de processos", "ficaram de fora pelo limite de processos") + ".");
   if (x.invalidos) partes.push(plural(x.invalidos, "número tem", "números têm") + " o dígito verificador errado.");
   if (x.ignorados) partes.push("Só os 10 primeiros números foram considerados.");
@@ -1196,7 +1288,6 @@ export function notificacaoRecusa(erro) {
 export {
   msgPublicacao as publicacao,
   msgPublicacaoBotoes as publicacaoBotoes,
-  msgMovimentos as movimentos,
   msgResumoDiario as resumoDiario,
   msgFalhaDjen as falhaDjen,
   msgLacunaDjen as lacunaDjen,

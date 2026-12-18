@@ -21,7 +21,11 @@
  * ===========================================================================================
  *
  * paginaPublicacoes(pedido, opcoes) => Promise<PaginaHistorico>
- *   pedido: { pagina = 0, tamanho = 10, filtro = { oab: "", tribunal: "", tipo: "" } }
+ *   pedido: { pagina = 0, tamanho = 10, filtro = { oab: "", tribunal: "", tipo: "", origem: "" } }
+ *     filtro.origem (1.1.0, contrato-processo-djen.md, seção 2): "" junta as publicações das OABs com
+ *     as dos processos acompanhados (pelo número, lib/processoDjen.js) a partir da fronteira segura;
+ *     "oab" só as das OABs (o comportamento da 0.3.0); "processos" só as dos processos acompanhados,
+ *     do cache por processo (as mais recentes de cada um), sem consulta ao DJEN.
  *     pagina começa em 0 (a mais recente). tamanho vai de 1 a 50.
  *     filtro.oab no formato "123456/SP" (pontuação e zeros à esquerda são ignorados); vazio mistura
  *     todas as OABs ativas. filtro.tribunal ("TJSP") e filtro.tipo ("Intimação") comparam sem
@@ -61,7 +65,10 @@
  * }
  *
  * ItemPagina = ItemHistorico + { apelido: string (do processo acompanhado, ou ""),
- *   processoFormatado: string (NNNNNNN-DD.AAAA.J.TR.OOOO, ou "") }
+ *   processoFormatado: string (NNNNNNN-DD.AAAA.J.TR.OOOO, ou ""), acompanhado: boolean (o processo
+ *   está entre os acompanhados), daMinhaOab: boolean (a OAB do advogado está entre as destinatárias) }
+ *   Com origem "processos" a resposta traz também porProcesso: true (a lista é o cache por processo,
+ *   que guarda só as mais recentes de cada um).
  *
  * ItemHistorico (como fica guardado em historico.itens): {
  *   id: string (id do DJEN), hash: string, oab: string ("123456/SP", a primeira OAB que o achou),
@@ -118,6 +125,7 @@
 import * as armazem from "./armazem.js";
 import * as djen from "./djen.js";
 import * as datajud from "./datajud.js";
+import * as processoDjen from "./processoDjen.js";
 import { agora, hoje, somarDias, dataDoInstante, dataBr, cnjSoDigitos, cnjFormatar, cnjValido, resumirTexto, descreverMovimento, textoPlano } from "./util.js";
 
 /** Data mais antiga buscada no DJEN (medido em 17/12/2026: nada antes de 2021 para a OAB de teste). */
@@ -194,11 +202,20 @@ function normalizarCache(h) {
 
 function normalizarFiltro(f) {
   const x = f || {};
+  const origem = String(x.origem || "").trim().toLowerCase();
   return {
     oab: x.oab ? (chaveDeRotulo(x.oab) || String(x.oab).trim().toUpperCase()) : "",
     tribunal: String(x.tribunal || "").trim(),
-    tipo: String(x.tipo || "").trim()
+    tipo: String(x.tipo || "").trim(),
+    origem: origem === "oab" || origem === "processos" ? origem : ""
   };
+}
+
+/** Filtro de tribunal e de tipo sobre um item já pronto. */
+function passaFiltro(it, filtro) {
+  if (filtro.tribunal && !iguaisSemCaixa(it.tribunal, filtro.tribunal)) return false;
+  if (filtro.tipo && !iguaisSemCaixa(it.tipo, filtro.tipo)) return false;
+  return true;
 }
 
 function iguaisSemCaixa(a, b) { return String(a || "").toLowerCase() === String(b || "").toLowerCase(); }
@@ -693,11 +710,27 @@ function enfeitar(it, mapaApelidos) {
   const r = Object.assign({}, it);
   r.oabs = Array.isArray(it.oabs) ? it.oabs.slice() : [];
   r.apelido = (it.processo && mapaApelidos.get(it.processo)) || "";
+  r.acompanhado = !!(it.processo && mapaApelidos.has(it.processo));
+  // Item do cache das OABs: achado pela OAB (a avisada sem OAB gravada, de antes da 0.3.0, também).
+  r.daMinhaOab = true;
   r.processoFormatado = it.processo ? cnjFormatar(it.processo) : "";
   // Item guardado por versão anterior pode ter o HTML cru do DJEN (STJ): limpa na leitura.
   if (r.texto) r.texto = textoPlano(r.texto);
   if (r.trecho) r.trecho = resumirTexto(textoPlano(r.trecho), armazem.LIMITES.historico.trecho);
   return r;
+}
+
+/**
+ * Página só com as publicações dos processos acompanhados (cache por processo, sem consulta ao
+ * DJEN). fim: não há mais nada guardado; porProcesso avisa que o cache guarda só as mais recentes.
+ */
+async function paginaDeProcessos(resposta, pagina, tamanho, filtro) {
+  const todos = (await processoDjen.deTodos()).filter((it) => passaFiltro(it, filtro));
+  const alvo = (pagina + 1) * tamanho;
+  return Object.assign(resposta, {
+    itens: todos.slice(pagina * tamanho, alvo), total: todos.length, temMaisAntigas: todos.length > alvo,
+    fim: todos.length <= alvo, cobertoAte: "", porProcesso: true
+  });
 }
 
 async function montarPagina(pedido, op) {
@@ -713,7 +746,12 @@ async function montarPagina(pedido, op) {
 
   const { presentes, ativas } = await oabsDoArmazem();
   await armazem.atualizar(CHAVE, (h) => aparar(sincronizar(normalizarCache(h), presentes), ativas.size));
-  if (ativas.size === 0) return Object.assign(resposta, { ok: false, erro: ERRO_SEM_OAB });
+  if (filtro.origem === "processos") return paginaDeProcessos(resposta, pagina, tamanho, filtro);
+  if (ativas.size === 0) {
+    // Sem OAB, a mistura vira só a dos processos acompanhados (quando há).
+    if (!filtro.origem && !filtro.oab && (await processoDjen.deTodos()).length) return paginaDeProcessos(resposta, pagina, tamanho, filtro);
+    return Object.assign(resposta, { ok: false, erro: ERRO_SEM_OAB });
+  }
 
   let consideradas = [...ativas.keys()];
   if (filtro.oab) {
@@ -761,12 +799,27 @@ async function montarPagina(pedido, op) {
     if (k && hist.porOab[k] && cotaCheia(hist, k, ativas.size)) ctx.travado = true;
   }
   const mapa = await apelidos();
-  resposta.itens = v.itens.slice(pagina * tamanho, alvo).map((it) => enfeitar(it, mapa));
-  resposta.total = v.itens.length;
+  let lista = v.itens.map((it) => enfeitar(it, mapa));
+  if (!filtro.origem && !filtro.oab) {
+    // Mistura com as publicações dos processos acompanhados, só da fronteira segura para a frente:
+    // a lista continua completa de cobertoAte até hoje.
+    const porId = new Map(lista.map((it) => [String(it.id), it]));
+    for (const it of await processoDjen.deTodos()) {
+      if (!passaFiltro(it, filtro)) continue;
+      if (!v.fimTodos && !(it.data && it.data >= v.cobertoAte)) continue;
+      const ja = porId.get(String(it.id));
+      if (ja) { ja.acompanhado = true; continue; }
+      porId.set(String(it.id), it);
+      lista.push(it);
+    }
+    lista = ordenar(lista);
+  }
+  resposta.itens = lista.slice(pagina * tamanho, alvo);
+  resposta.total = lista.length;
   resposta.cobertoAte = v.cobertoAte;
   resposta.fim = v.fimTodos;
-  resposta.limiteAlcancado = !v.fimTodos && v.itens.length <= alvo && (ctx.travado || alvo >= teto);
-  resposta.temMaisAntigas = v.itens.length > alvo || (!v.fimTodos && alvo < teto && !ctx.travado);
+  resposta.limiteAlcancado = !v.fimTodos && lista.length <= alvo && (ctx.travado || alvo >= teto);
+  resposta.temMaisAntigas = lista.length > alvo || (!v.fimTodos && alvo < teto && !ctx.travado);
   resposta.incompleto = ctx.incompleto && !resposta.limiteAlcancado;
   if (ctx.erros.length) { resposta.ok = false; }
   const mensagens = ctx.erros.concat(ctx.avisos);
@@ -774,18 +827,23 @@ async function montarPagina(pedido, op) {
   return resposta;
 }
 
-/** OABs ativas e os tribunais e tipos presentes no cache, para os filtros da página. */
+/**
+ * OABs ativas e os tribunais e tipos presentes nos caches (OABs e processos acompanhados), para os
+ * filtros da página. temProcessos: há processo acompanhado (o filtro de origem só faz sentido aí).
+ */
 export async function filtrosDisponiveis() {
   const { ativas } = await oabsDoArmazem();
   const hist = await lerCache();
   const tribunais = new Set();
   const tipos = new Set();
-  for (const it of hist.itens) {
+  const doProcesso = await processoDjen.deTodos();
+  for (const it of hist.itens.concat(doProcesso)) {
     if (it.tribunal) tribunais.add(it.tribunal);
     if (it.tipo) tipos.add(it.tipo);
   }
+  const temProcessos = ((await armazem.ler("processos")) || []).some((p) => p && p.digitos && p.ativo !== false);
   const ordem = (a, b) => a.localeCompare(b, "pt-BR");
-  return { oabs: [...ativas.keys()].sort(ordem), tribunais: [...tribunais].sort(ordem), tipos: [...tipos].sort(ordem) };
+  return { oabs: [...ativas.keys()].sort(ordem), tribunais: [...tribunais].sort(ordem), tipos: [...tipos].sort(ordem), temProcessos };
 }
 
 /** Publicação guardada pelo id do DJEN (ou pelo hash); null se não estiver no cache. */
@@ -794,7 +852,9 @@ export async function itemPorId(id) {
   if (!alvo) return null;
   const hist = await lerCache();
   const it = hist.itens.find((x) => String(x.id) === alvo) || hist.itens.find((x) => x.hash && String(x.hash) === alvo);
-  return it ? enfeitar(it, await apelidos()) : null;
+  if (it) return enfeitar(it, await apelidos());
+  // Publicação de processo acompanhado (aba Processos, botão Publicações do Telegram).
+  return processoDjen.itemPorId(alvo);
 }
 
 /** ItemHistorico no formato de publicação de djen.normalizar (para mensagens.msgPublicacao). Pura. */
@@ -891,6 +951,35 @@ function guardarAndamento(registro, acompanhados) {
   });
 }
 
+/**
+ * Guarda a linha do tempo a partir dos registros que a rotina diária do DataJud já trouxe (sem nova
+ * consulta). Só para processo acompanhado; registros vazios gravam "não encontrado".
+ */
+export async function guardarDaRotina(digitos, registros) {
+  const d = cnjSoDigitos(digitos);
+  if (d.length !== 20) return null;
+  const acompanhados = new Set();
+  for (const p of (await armazem.ler("processos")) || []) {
+    if (p && p.digitos && p.ativo !== false) acompanhados.add(String(p.digitos));
+  }
+  if (!acompanhados.has(d)) return null;
+  const regs = Array.isArray(registros) ? registros : [];
+  const indice = datajud.alias(d);
+  const res = datajud.resumo(regs);
+  const registro = {
+    processo: d,
+    tribunal: indice ? datajud.tribunalDoAlias(indice) : "",
+    classe: res.classe || "",
+    orgao: res.orgao || "",
+    movimentos: datajud.movimentos(regs).reverse().slice(0, armazem.LIMITES.andamentos.movimentos).map(paraMovimento),
+    ultimaCarga: res.ultimaCarga || "",
+    consultadoEm: agora().toISOString(),
+    encontrado: regs.length > 0
+  };
+  await guardarAndamento(registro, acompanhados);
+  return registro;
+}
+
 /** Linha do tempo de um processo pelo DataJud. Formato completo no cabeçalho do módulo. */
 export async function linhaDoTempo(digitos, opcoes) {
   const op = opcoes || {};
@@ -908,7 +997,9 @@ export async function linhaDoTempo(digitos, opcoes) {
     ok: true, erro: null, processo: d, processoFormatado: d.length === 20 ? cnjFormatar(d) : "",
     apelido: proc ? String(proc.apelido || "") : "", acompanhado: !!proc,
     tribunal: indice ? datajud.tribunalDoAlias(indice) : "", classe: "", orgao: "",
-    movimentos: [], ultimaCarga: "", consultadoEm: "", guardado: false, encontrado: false
+    movimentos: [], ultimaCarga: "", consultadoEm: "", guardado: false, encontrado: false,
+    // Tribunal sem índice público no DataJud (STF, Conselhos): o processo vive só do DJEN.
+    semDatajud: d.length === 20 && !indice
   };
   if (d.length !== 20 || (!cnjValido(d) && !proc)) {
     return Object.assign(base, { ok: false, erro: "Número de processo inválido. Confira os 20 dígitos do número CNJ." });
