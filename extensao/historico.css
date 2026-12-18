@@ -1,0 +1,190 @@
+/* Robô DJEN: página de histórico. Carrega depois de opcoes.css e herda dele fonte, cor, botão,
+   campo, mensagem, abertura (.abertura-cfg) e lista de processos (.processos); aqui fica só o que
+   é desta página: abas, coluna lateral com o número da página, lista de publicações por ano e
+   linha do tempo dos andamentos. */
+
+/* ---------- topo: link de volta às configurações ---------- */
+.topo-fim { display: flex; align-items: center; gap: 32px; }
+.topo-link { font-size: 14px; font-weight: 600; }
+
+/* ---------- abertura ---------- */
+.abertura-cfg { margin-bottom: 32px; }
+.abertura-cfg .lede { margin-bottom: 0; }
+.abertura-cfg .figura { width: 200px; justify-self: end; }
+
+/* ---------- abas ---------- */
+.abas {
+  display: flex; gap: 40px; margin: 0 0 36px 0;
+  border-bottom: 1px solid var(--filete-forte);
+}
+.abas [role="tab"] {
+  position: relative; padding: 0 0 14px 0; border: 0; border-radius: 0; background: none;
+  font-size: 20px; font-weight: 700; letter-spacing: -0.01em; color: var(--texto-3);
+}
+.abas [role="tab"]:hover:not(:disabled) { transform: none; box-shadow: none; color: var(--texto-1); }
+.abas [role="tab"][aria-selected="true"] { color: var(--texto-1); }
+/* O traço marca a aba aberta (separa a aba do conteúdo dela): sai junto se a aba muda. */
+.abas [role="tab"][aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--texto-1);
+}
+
+/* ---------- duas colunas, como as seções das configurações ---------- */
+.aba-conteudo {
+  display: grid; grid-template-columns: 220px minmax(0, 880px); column-gap: 64px; align-items: start;
+}
+.aba-conteudo[hidden] { display: none; }
+.lateral { position: sticky; top: 24px; }
+.rotulo-lateral {
+  display: block; font-size: 13px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--texto-1); padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--filete-forte);
+}
+.texto-lateral { font-size: 15px; color: var(--texto-2); }
+
+/* Número da página: numeral grande, como a trilha do assistente; a faixa diz quais publicações. */
+.marcador-pagina { margin-bottom: 32px; }
+.num-pagina {
+  display: block; font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -0.03em;
+  color: var(--texto-1); font-variant-numeric: tabular-nums;
+}
+.faixa-pagina { display: block; margin-top: 10px; font-size: 14px; color: var(--texto-2); font-variant-numeric: tabular-nums; }
+
+.filtros > div { margin-bottom: 16px; }
+.filtros label { margin: 0 0 6px 0; font-size: 13px; }
+.filtros select { height: 42px; font-size: 15px; padding: 8px 12px; }
+select:disabled { opacity: 0.6; }
+
+/* ---------- publicações ---------- */
+.publicacoes { list-style: none; padding: 0; margin: 0; }
+.publicacoes > li { margin: 0; }
+/* Ano: o rótulo da época, separado das publicações pelo filete. */
+.publicacoes > li.ano {
+  font-size: 26px; line-height: 1; font-weight: 700; letter-spacing: -0.01em; color: var(--texto-1);
+  font-variant-numeric: tabular-nums; padding: 36px 0 12px 0; border-bottom: 1px solid var(--filete-forte);
+}
+.publicacoes > li.ano:first-child { padding-top: 0; }
+.publicacoes > li.vazio { padding: 16px 0; color: var(--texto-3); font-size: 15px; }
+
+.pub summary {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr) 16px; column-gap: 24px;
+  padding: 18px 0; border-bottom: 1px solid var(--filete); cursor: pointer; list-style: none;
+}
+.pub summary::-webkit-details-marker { display: none; }
+.pub summary:focus-visible { outline: 2px solid var(--acento); outline-offset: 4px; }
+.pub-data {
+  font-size: 15px; font-weight: 600; color: var(--texto-2); font-variant-numeric: tabular-nums; padding-top: 1px;
+}
+.pub-corpo { min-width: 0; }
+.pub-titulo {
+  display: block; font-size: 16px; font-weight: 600; line-height: 1.45; color: var(--texto-1);
+  font-variant-numeric: tabular-nums; transition: var(--transicao);
+}
+.pub summary:hover .pub-titulo { color: var(--acento); }
+.pub-meta { display: block; font-size: 14px; color: var(--texto-2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.pub-trecho {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 14px; line-height: 1.55; color: var(--texto-3); margin-top: 6px;
+}
+.pub-seta {
+  justify-self: end; width: 8px; height: 8px; margin-top: 8px;
+  border-right: 2px solid var(--texto-2); border-bottom: 2px solid var(--texto-2); transform: rotate(45deg);
+  transition: var(--transicao);
+}
+.pub details[open] summary { border-bottom: 0; padding-bottom: 8px; }
+.pub details[open] .pub-trecho { display: none; }
+.pub details[open] .pub-seta { transform: rotate(-135deg); margin-top: 12px; }
+
+.pub-aberto { padding: 0 40px 24px 128px; border-bottom: 1px solid var(--filete); }
+.pub-classe { font-size: 14px; color: var(--texto-2); margin-bottom: 12px; }
+/* A folha da publicação: o recipiente é o próprio documento. A linha corre até a margem (sem o
+   "pretty" herdado do li, que recolhia as linhas e deixava a margem direita maior que a
+   esquerda); a barra de rolagem fina, no texto longo, ocupa pouco do respiro direito. */
+.pub-texto {
+  white-space: pre-line; overflow-wrap: anywhere; text-wrap: wrap; max-height: 420px; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--filete-forte) transparent;
+  padding: 18px 22px; margin-bottom: 12px; border-radius: var(--raio);
+  background: var(--superficie); border: 1px solid var(--filete);
+  font-size: 15px; line-height: 1.65; color: var(--texto-2);
+}
+.pub-aberto .suave { margin: 0 0 6px 0; }
+.pub-aberto .acoes { margin-top: 16px; }
+.pub-aberto .acoes .botao { padding: 11px 20px; }
+
+
+/* Fim da lista: a frase de fim fecha a lista, com a palavra forte em claro. */
+.fim-lista { padding: 20px 0 4px 0; font-size: 15px; color: var(--texto-2); }
+.fim-lista strong { color: var(--texto-1); }
+
+.paginacao {
+  display: flex; align-items: center; gap: 12px; margin-top: 28px; padding-top: 24px;
+  border-top: 1px solid var(--filete-forte);
+}
+.paginacao .espaco { flex: 1 1 auto; }
+.principal > .nota { margin-top: 28px; }
+#erroPub a { margin-left: 4px; }
+
+/* ---------- andamentos ---------- */
+.principal h3 { font-size: 20px; margin: 48px 0 8px 0; }
+.principal h3.primeiro { margin-top: 0; }
+.principal h3 + .suave { margin-bottom: 4px; }
+.processos > li.aberto { padding-bottom: 24px; }
+.processos .linha { grid-column: 1 / -1; margin-top: 16px; }
+/* Classe e órgão: dado do processo, logo abaixo do número e no mesmo cinza da meta. */
+.processos .proc-info { grid-column: 1; }
+.proc-info { font-size: 14px; color: var(--texto-2); }
+.linha > .suave { margin-bottom: 4px; }
+.linha-vazia { color: var(--texto-2); font-size: 15px; margin-top: 12px; }
+.linha .acoes { margin-top: 20px; }
+.linha .acoes .suave { margin: 0; }
+.linha .msg { margin-top: 14px; }
+
+/* Linha do tempo: data à esquerda, trilho com um marco por andamento, o mais recente em claro. */
+.tempo { list-style: none; padding: 0; margin: 18px 0 0 0; }
+.tempo > li {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 24px; margin: 0;
+}
+.mov-data { font-size: 14px; font-weight: 600; color: var(--texto-2); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.mov-corpo {
+  position: relative; padding: 0 0 16px 22px; border-left: 1px solid var(--filete-forte);
+}
+.tempo > li:last-child .mov-corpo { border-left-color: transparent; }
+.mov-corpo::before {
+  content: ""; position: absolute; left: -4px; top: 7px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--texto-3);
+}
+.tempo > li:first-child .mov-corpo::before { background: var(--texto-1); }
+.mov-nome { display: block; font-size: 15px; font-weight: 600; color: var(--texto-1); line-height: 1.45; }
+.mov-comp { display: block; font-size: 14px; color: var(--texto-2); margin-top: 2px; }
+.mov-meta { display: block; font-size: 13px; color: var(--texto-3); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+button.link {
+  display: inline; padding: 4px 0 0 0; border: 0; background: none; color: var(--texto-2);
+  font-size: 14px; font-weight: 600; text-decoration: underline; text-decoration-color: rgba(241, 241, 241, 0.4);
+  text-underline-offset: 3px; margin-left: 128px;
+}
+button.link:hover:not(:disabled) { transform: none; box-shadow: none; color: var(--texto-1); }
+
+/* consulta avulsa */
+.avulso { display: flex; gap: 12px; align-items: flex-end; max-width: 620px; margin-top: 12px; }
+.avulso .campo { flex: 1 1 auto; }
+.avulso label { margin-top: 0; }
+.avulso button { height: 46px; padding: 0 22px; flex: none; }
+#resultadoAvulso { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--filete); }
+.avulso-cabeca .proc-nome { color: var(--texto-1); font-weight: 600; font-size: 16px; }
+.avulso-cabeca .proc-meta { font-size: 14px; color: var(--texto-2); font-variant-numeric: tabular-nums; }
+.avulso-cabeca .proc-detalhe { font-size: 14px; color: var(--texto-3); margin: 2px 0 0 0; }
+
+/* ---------- telas estreitas ---------- */
+@media (max-width: 980px) {
+  .aba-conteudo { grid-template-columns: minmax(0, 1fr); }
+  .lateral { position: static; margin-bottom: 24px; }
+  .marcador-pagina { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
+  .marcador-pagina .rotulo-lateral { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+  .num-pagina { font-size: 36px; }
+  .filtros { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .filtros > div { flex: 1 1 160px; }
+  .pub summary { grid-template-columns: 88px minmax(0, 1fr) 16px; column-gap: 16px; }
+  .pub-aberto { padding-left: 0; padding-right: 0; }
+  .tempo > li { grid-template-columns: 88px minmax(0, 1fr); column-gap: 16px; }
+  button.link { margin-left: 0; }
+  .topo-fim { gap: 20px; }
+}

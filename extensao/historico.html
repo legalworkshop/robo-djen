@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robô DJEN: histórico</title>
+  <link rel="stylesheet" href="opcoes.css">
+  <link rel="stylesheet" href="historico.css">
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <h1>Robô DJEN</h1>
+    <div class="topo-fim">
+      <a class="topo-link" href="opcoes.html">Configurações</a>
+      <a class="assinatura" href="https://github.com/legalworkshop/robo-djen" target="_blank" rel="noopener"><img src="marca/logo-horizontal-light.png" width="81" height="30" alt="The Legal Workshop"></a>
+    </div>
+  </div>
+</header>
+
+<main class="tela">
+  <div class="abertura-cfg">
+    <div class="coluna">
+      <h2>histórico.</h2>
+      <p class="lede">As publicações do DJEN em nome da sua OAB, <span class="forte">da mais recente para a mais antiga, até 2020</span>, e a linha do tempo dos processos que você acompanha, pelo DataJud.</p>
+    </div>
+    <figure class="figura escuro">
+      <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+        <rect x="12" y="8" width="48" height="64" fill="var(--n)"/>
+        <rect x="20" y="18" width="20" height="4" fill="var(--k)"/>
+        <rect x="20" y="28" width="32" height="4" fill="var(--k)"/>
+        <rect x="20" y="36" width="32" height="4" fill="var(--k)"/>
+        <rect x="20" y="44" width="24" height="4" fill="var(--k)"/>
+        <rect x="20" y="52" width="28" height="4" fill="var(--k)"/>
+        <circle cx="56" cy="52" r="18" fill="none" stroke="var(--c1)" stroke-width="6"/>
+        <line x1="68" y1="64" x2="88" y2="84" stroke="var(--c1)" stroke-width="8"/>
+      </svg>
+    </figure>
+  </div>
+
+  <div class="abas" id="abas" role="tablist" aria-label="O que ver">
+    <button type="button" role="tab" id="abaPublicacoes" aria-selected="true" aria-controls="painelPublicacoes">Publicações</button>
+    <button type="button" role="tab" id="abaAndamentos" aria-selected="false" aria-controls="painelAndamentos" tabindex="-1">Andamentos</button>
+  </div>
+
+  <!-- ======== Publicações do DJEN ======== -->
+  <section class="aba-conteudo" id="painelPublicacoes" role="tabpanel" aria-labelledby="abaPublicacoes">
+    <aside class="lateral">
+      <div class="marcador-pagina">
+        <span class="rotulo-lateral">Página</span>
+        <span class="num-pagina" id="numPagina">01</span>
+        <span class="faixa-pagina" id="faixaPagina"></span>
+      </div>
+      <div class="filtros">
+        <div id="campoOab" hidden>
+          <label for="filtroOab">OAB</label>
+          <select id="filtroOab"><option value="">Todas as OABs</option></select>
+        </div>
+        <div>
+          <label for="filtroTribunal">Tribunal</label>
+          <select id="filtroTribunal"><option value="">Todos os tribunais</option></select>
+        </div>
+        <div>
+          <label for="filtroTipo">Tipo</label>
+          <select id="filtroTipo"><option value="">Todos os tipos</option></select>
+        </div>
+      </div>
+    </aside>
+
+    <div class="principal">
+      <div class="msg info" id="buscando" role="status" hidden><span class="girando"></span><span id="textoBuscando">Buscando no DJEN.</span></div>
+      <div class="msg erro" id="erroPub" role="alert" hidden><span id="textoErroPub"></span> <a href="opcoes.html" id="linkCfgErro" hidden>Abrir as configurações</a></div>
+      <ol class="publicacoes" id="listaPublicacoes" aria-live="polite"></ol>
+      <div class="msg info" id="avisoPub" hidden><span id="textoAvisoPub"></span>
+        <div class="acoes" id="acoesAvisoPub" hidden><button type="button" class="secundario" id="btnContinuar">Continuar a busca</button></div>
+      </div>
+      <div class="fim-lista" id="fimPub" hidden></div>
+      <nav class="paginacao" aria-label="Páginas do histórico">
+        <button type="button" class="secundario" id="btnRecentes" disabled>Mais recentes</button>
+        <span class="espaco"></span>
+        <button type="button" id="btnAntigas" disabled>Mais antigas</button>
+      </nav>
+      <p class="nota">Antes de 2025 a cobertura do DJEN é parcial, porque os tribunais aderiram a ele aos poucos. Para esse período, confira também o diário do próprio tribunal. As publicações do histórico não geram aviso no Telegram nem no navegador.</p>
+    </div>
+  </section>
+
+  <!-- ======== Andamentos pelo DataJud ======== -->
+  <section class="aba-conteudo" id="painelAndamentos" role="tabpanel" aria-labelledby="abaAndamentos" hidden>
+    <aside class="lateral">
+      <span class="rotulo-lateral">Pelo DataJud</span>
+      <p class="texto-lateral">A linha do tempo vem do DataJud, do CNJ: são os andamentos do processo, que chegam com semanas ou meses de atraso, conforme o tribunal. Para prazo, vale a publicação no DJEN.</p>
+    </aside>
+
+    <div class="principal">
+      <h3 class="primeiro">Processos acompanhados.</h3>
+      <ul class="processos" id="listaAndamentos"></ul>
+
+      <h3>Consultar outro processo.</h3>
+      <p class="suave">Veja a linha do tempo de um número sem passar a acompanhá-lo.</p>
+      <div class="avulso">
+        <div class="campo">
+          <label for="cnjAvulso">Número do processo</label>
+          <input type="text" id="cnjAvulso" autocomplete="off" spellcheck="false" placeholder="pode colar com ou sem pontos">
+        </div>
+        <button type="button" class="secundario" id="btnAvulso">Consultar no DataJud</button>
+      </div>
+      <div class="msg erro" id="erroAvulso" role="alert" hidden></div>
+      <div id="resultadoAvulso" hidden></div>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">O Robô DJEN é uma ferramenta gratuita da <a href="https://github.com/legalworkshop/robo-djen" target="_blank" rel="noopener">The Legal Workshop</a>.</footer>
+
+<script type="module" src="historico.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "_nota": "Publicação sintética no formato do STJ (campo texto em HTML). Nomes, números e partes fictícios.",
+  "item": {
+    "id": 990001,
+    "data_disponibilizacao": "2026-12-15",
+    "siglaTribunal": "STJ",
+    "tipoComunicacao": "Intimação",
+    "nomeOrgao": "Gabinete do Ministro Fictício",
+    "nomeClasse": "AGRAVO EM RECURSO ESPECIAL",
+    "numero_processo": "00043214020218260100",
+    "hash": "hashstj1",
+    "texto": "<html><body><table style='width: 100%'><tr><td colspan=\"3\"><b>AREsp 1234567/RJ (2026/0000000-0)</b></td></tr><tr><td style=\"width: 20%\"><b>RELATOR</b></td><td style=\"width: 5%\">:</td><td>MINISTRO FUL&Aacute;NO DE TAL</td></tr><tr><td><b>RECORRENTE</b></td><td>:</td><td>EMPRESA FICT&Iacute;CIA S.A.</td></tr><tr><td><b>ADVOGADO</b></td><td>:</td><td>BELTRANO DA SILVA - RJ000000</td></tr><tr><td><b>RECORRIDO</b></td><td>:</td><td>JO&Atilde;O &amp; MARIA LTDA</td></tr></table><p>DECIS&Atilde;O</p><p>Trata-se de agravo&nbsp;interposto contra decis&#227;o que n&#xE3;o admitiu o recurso especial.<br/>Intimem-se.</p></body></html>",
+    "destinatarioadvogados": [
+      { "advogado": { "nome": "ADVOGADO FICTICIO", "numero_oab": "111111", "uf_oab": "SP" } }
+    ]
+  }
+}

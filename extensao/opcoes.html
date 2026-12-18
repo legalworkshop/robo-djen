@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robô DJEN: configuração</title>
+  <link rel="stylesheet" href="opcoes.css">
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <h1>Robô DJEN</h1>
+    <a class="assinatura" href="https://github.com/legalworkshop/robo-djen" target="_blank" rel="noopener"><img src="marca/logo-horizontal-light.png" width="81" height="30" alt="The Legal Workshop"></a>
+  </div>
+</header>
+
+<main class="tela">
+  <div class="msg erro" id="erroGeral" role="alert" hidden></div>
+
+  <!-- ======== Assistente (primeira vez) ======== -->
+  <div id="assistente" hidden>
+    <div class="progresso">
+      <div class="rotulo" id="rotuloProgresso">Passo 1 de 5</div>
+      <ol class="trilha" aria-hidden="true">
+        <li><span class="num">01</span><span class="nome">antes de começar</span></li>
+        <li><span class="num">02</span><span class="nome">sua OAB</span></li>
+        <li><span class="num">03</span><span class="nome">Telegram</span></li>
+        <li><span class="num">04</span><span class="nome">preferências</span></li>
+        <li><span class="num">05</span><span class="nome">concluir</span></li>
+      </ol>
+      <div class="barra"><div id="barraProgresso"></div></div>
+    </div>
+
+    <section class="passo palco" id="passo1" hidden>
+      <div class="coluna">
+        <h2>antes de começar.</h2>
+        <p class="lede">O Robô DJEN lê as publicações do Diário de Justiça Eletrônico Nacional (DJEN) feitas em nome da sua OAB e <span class="forte">avisa cada uma no seu Telegram e no navegador</span>. Também pode avisar o andamento de processos que você escolher acompanhar, pelo DataJud.</p>
+
+        <div class="aviso">
+          <strong>O que o robô não cobre</strong>
+          <ul>
+            <li>Intimação pessoal (por oficial de justiça, carta ou mandado).</li>
+            <li>Comunicações pelo Domicílio Judicial Eletrônico.</li>
+            <li>Intimação feita dentro do sistema do próprio tribunal (portais como PJe, e-SAJ, eproc e Projudi), quando ela não é publicada no DJEN.</li>
+            <li>Publicação em que o tribunal não informou a sua OAB como destinatária (por exemplo, cadastro sem OAB ou com OAB de outra seccional). Se atua em mais de uma seccional, cadastre cada inscrição.</li>
+            <li>O andamento do DataJud chega com atraso de semanas ou meses, conforme o tribunal: serve para acompanhar, não para contar prazo.</li>
+          </ul>
+          <p class="fecho">O robô é um aviso auxiliar. A fonte oficial é o DJEN, e a responsabilidade de acompanhar prazos continua sendo sua.</p>
+        </div>
+
+        <div class="aviso">
+          <strong>Como ele funciona</strong>
+          <ul>
+            <li>O robô só consulta enquanto o navegador está aberto. Ao abrir, ele recupera os últimos 7 dias.</li>
+            <li>Instale em um computador só, o que fica ligado no expediente. Dois computadores com o mesmo bot disputam as mensagens e se atrapalham.</li>
+            <li>Se esta página abriu sozinha em outro computador seu, foi a sincronização do navegador que instalou a extensão lá. Nesse caso, feche a página sem configurar e desative a extensão nesse computador (menu Extensões do navegador).</li>
+          </ul>
+        </div>
+
+        <div class="cartao destaque">
+          <h3>Seus dados ficam com você.</h3>
+          <p>Tudo fica guardado neste computador, dentro do navegador. A The Legal Workshop não hospeda nada e não recebe nenhum dado seu. O Telegram usa um bot que você mesmo cria.</p>
+        </div>
+
+        <label class="linha"><input type="checkbox" id="aceite"> <span>Li e entendi o que o robô não cobre, e que ele não substitui a conferência direta no DJEN.</span></label>
+
+        <div class="acoes">
+          <span class="espaco"></span>
+          <button type="button" id="btn1Seguir" disabled>Começar</button>
+        </div>
+      </div>
+      <figure class="ilustracao-palco" aria-hidden="true"><img src="ilustracoes/abertura.webp" width="880" height="880" alt=""></figure>
+    </section>
+
+    <section class="passo" id="passo2" hidden>
+      <div class="coluna">
+        <h2>sua OAB.</h2>
+        <p class="lede">Informe a inscrição cujas publicações você quer receber. Pode cadastrar até <span class="maxOabs">3</span>.</p>
+
+        <div class="dupla">
+          <div>
+            <label for="oab">Número da OAB</label>
+            <input type="text" id="oab" inputmode="numeric" autocomplete="off" placeholder="só os números">
+          </div>
+          <div>
+            <label for="uf">UF</label>
+            <select id="uf"><option value="">UF</option></select>
+          </div>
+        </div>
+
+        <div class="acoes">
+          <button type="button" class="secundario" id="btn2Testar">Testar</button>
+        </div>
+
+        <div class="msg erro" id="erro2" role="alert" hidden></div>
+        <div class="msg info" id="buscando2" hidden><span class="girando"></span>Consultando o DJEN. Pode levar até um minuto.</div>
+
+        <div class="cartao" id="resultado2" hidden>
+          <p id="resumo2"></p>
+          <ul class="lista-amostra" id="amostra2"></ul>
+          <div class="acoes">
+            <button type="button" id="btn2Adicionar">Adicionar esta OAB</button>
+          </div>
+        </div>
+
+        <h3>OABs cadastradas.</h3>
+        <div id="listaOabs2"></div>
+
+        <div class="acoes navegar">
+          <button type="button" class="secundario" id="btn2Voltar">Voltar</button>
+          <span class="espaco"></span>
+          <button type="button" id="btn2Seguir" disabled>Continuar</button>
+        </div>
+      </div>
+      <figure class="figura escuro">
+        <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+          <rect x="8" y="20" width="80" height="56" fill="var(--n)"/>
+          <rect x="8" y="20" width="80" height="12" fill="var(--k)"/>
+          <rect x="16" y="40" width="24" height="28" fill="var(--c3)"/>
+          <circle cx="28" cy="50" r="6" fill="var(--c2)"/>
+          <path d="M18,68 A10,10 0 0 1 38,68 Z" fill="var(--c2)"/>
+          <rect x="48" y="40" width="32" height="8" fill="var(--c1)"/>
+          <rect x="48" y="52" width="28" height="4" fill="var(--k)"/>
+          <rect x="48" y="60" width="20" height="4" fill="var(--k)"/>
+        </svg>
+      </figure>
+    </section>
+
+    <section class="passo" id="passo3" hidden>
+      <div class="coluna">
+        <h2>Telegram (recomendado).</h2>
+        <p class="lede">Com o Telegram, cada publicação chega como mensagem no seu celular e você pode dar comandos ao robô (acompanhar processo, pausar, ver a situação). Sem ele, os avisos saem só como notificação do navegador.</p>
+        <div id="ancoraTelegram3"></div>
+        <div class="msg erro" id="erro3" role="alert" hidden></div>
+        <div class="acoes navegar">
+          <button type="button" class="secundario" id="btn3Voltar">Voltar</button>
+          <button type="button" class="secundario" id="btn3SemTelegram">Seguir sem Telegram</button>
+          <span class="espaco"></span>
+          <button type="button" id="btn3Seguir" disabled>Continuar</button>
+        </div>
+      </div>
+      <figure class="figura escuro">
+        <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+          <rect x="20" y="8" width="40" height="80" fill="var(--k)"/>
+          <rect x="24" y="16" width="32" height="60" fill="var(--n)"/>
+          <circle cx="40" cy="82" r="2" fill="var(--n)"/>
+          <rect x="28" y="22" width="20" height="8" fill="var(--c3)"/>
+          <rect x="36" y="40" width="52" height="24" fill="var(--c1)"/>
+          <polygon points="44,64 56,64 44,72" fill="var(--c1)"/>
+          <rect x="44" y="48" width="32" height="4" fill="var(--c3)"/>
+          <rect x="44" y="56" width="20" height="4" fill="var(--c3)"/>
+        </svg>
+      </figure>
+    </section>
+
+    <section class="passo" id="passo4" hidden>
+      <div class="coluna">
+        <h2>preferências.</h2>
+        <p class="lede">Todo dia o robô manda um resumo dizendo se a consulta ao DJEN funcionou, mesmo quando não houve publicação nova. Assim você sabe que ele está funcionando.</p>
+
+        <label for="hora4">Hora do resumo diário</label>
+        <select id="hora4" class="curto"></select>
+
+        <label class="linha"><input type="checkbox" id="notif4" checked> <span>Mostrar notificação do navegador a cada publicação nova (a notificação abre a certidão).</span></label>
+
+        <p class="suave" id="aviso4"></p>
+        <div class="msg erro" id="erro4" role="alert" hidden></div>
+
+        <div class="acoes navegar">
+          <button type="button" class="secundario" id="btn4Voltar">Voltar</button>
+          <span class="espaco"></span>
+          <button type="button" id="btn4Seguir">Continuar</button>
+        </div>
+      </div>
+      <figure class="figura escuro">
+        <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+          <circle cx="40" cy="44" r="32" fill="var(--n)"/>
+          <circle cx="40" cy="44" r="32" fill="none" stroke="var(--k)" stroke-width="4"/>
+          <rect x="38" y="16" width="4" height="6" fill="var(--k)"/>
+          <rect x="38" y="66" width="4" height="6" fill="var(--k)"/>
+          <rect x="12" y="42" width="6" height="4" fill="var(--k)"/>
+          <rect x="62" y="42" width="6" height="4" fill="var(--k)"/>
+          <rect x="38" y="24" width="4" height="22" fill="var(--k)"/>
+          <rect x="22" y="42" width="20" height="4" fill="var(--c1)"/>
+          <circle cx="40" cy="44" r="4" fill="var(--c1)"/>
+          <rect x="60" y="56" width="28" height="32" fill="var(--c3)"/>
+          <rect x="64" y="64" width="20" height="4" fill="var(--p)"/>
+          <rect x="64" y="72" width="12" height="4" fill="var(--p)"/>
+        </svg>
+      </figure>
+    </section>
+
+    <section class="passo" id="passo5" hidden>
+      <div class="coluna">
+        <h2 id="titulo5">concluir.</h2>
+        <div id="antes5">
+          <p class="lede">Confira o que vai ser ativado:</p>
+          <div class="cartao" id="resumo5"></div>
+          <p class="suave">Ao concluir, o robô liga as rotinas automáticas deste navegador e faz a primeira consulta.</p>
+          <div class="msg erro" id="erro5" role="alert" hidden></div>
+          <div class="acoes navegar">
+            <button type="button" class="secundario" id="btn5Voltar">Voltar</button>
+            <span class="espaco"></span>
+            <button type="button" id="btn5Concluir">Concluir e ativar</button>
+          </div>
+        </div>
+        <div id="depois5" hidden>
+          <div class="msg sucesso" role="status">Pronto. O Robô DJEN está ativo.</div>
+          <p>O que fazer agora:</p>
+          <ul id="lista-depois5" class="numerada"></ul>
+          <p class="suave">Lembre-se: o robô é um aviso auxiliar. Confira sempre o DJEN, que é a fonte oficial.</p>
+          <div class="acoes">
+            <button type="button" id="btn5Config">Abrir as configurações</button>
+          </div>
+        </div>
+      </div>
+      <figure class="figura escuro">
+        <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+          <circle cx="20" cy="56" r="16" fill="var(--n)"/>
+          <rect x="20" y="40" width="56" height="32" fill="var(--n)"/>
+          <circle cx="76" cy="56" r="16" fill="var(--n)"/>
+          <rect x="22" y="48" width="4" height="16" fill="var(--k)"/>
+          <circle cx="72" cy="56" r="12" fill="var(--c1)"/>
+          <line x1="72" y1="16" x2="72" y2="32" stroke="var(--c2)" stroke-width="4"/>
+          <line x1="52" y1="20" x2="60" y2="28" stroke="var(--c2)" stroke-width="4"/>
+          <line x1="92" y1="20" x2="84" y2="28" stroke="var(--c2)" stroke-width="4"/>
+        </svg>
+      </figure>
+    </section>
+  </div>
+
+  <!-- ======== Configurações (depois de configurado) ======== -->
+  <div id="configuracoes" hidden>
+    <div class="abertura-cfg">
+      <div class="coluna">
+        <h2>configurações.</h2>
+        <div class="estado-robo" id="situacaoCfg"></div>
+        <p class="atalho-historico"><a class="botao secundario" href="historico.html">Ver o histórico</a> <span class="suave">Publicações do DJEN desde 2020 e a linha do tempo dos processos.</span></p>
+        <p class="suave">O Robô DJEN deve ficar ativo em um computador só. Com a sincronização do navegador ligada, a extensão pode aparecer sozinha nos seus outros computadores: lá, não a configure com o mesmo bot e desative-a no menu Extensões do navegador. Duas cópias com o mesmo bot avisam em dobro e disputam os comandos.</p>
+      </div>
+      <figure class="figura escuro">
+        <svg class="ilus" aria-hidden="true" focusable="false" viewBox="0 0 96 96">
+          <rect x="12" y="68" width="72" height="20" fill="var(--n)"/>
+          <rect x="12" y="68" width="10" height="20" fill="var(--k)"/>
+          <rect x="26" y="76" width="54" height="4" fill="var(--p)"/>
+          <rect x="20" y="46" width="64" height="20" fill="var(--n)"/>
+          <rect x="20" y="46" width="10" height="20" fill="var(--c3)"/>
+          <rect x="34" y="54" width="46" height="4" fill="var(--p)"/>
+          <rect x="16" y="24" width="64" height="20" fill="var(--n)"/>
+          <rect x="16" y="24" width="10" height="20" fill="var(--c1)"/>
+          <rect x="30" y="32" width="46" height="4" fill="var(--p)"/>
+        </svg>
+      </figure>
+    </div>
+
+    <div class="cartao">
+      <h3>Pausar e consultar</h3>
+      <p class="suave" id="textoPausa"></p>
+      <div class="acoes">
+        <button type="button" class="secundario" id="btnPausar">Pausar</button>
+        <button type="button" class="secundario" id="btnTestarAgora">Testar agora</button>
+      </div>
+      <div class="msg info" id="msgAcao" hidden></div>
+    </div>
+
+    <div class="cartao">
+      <h3>Suas OABs</h3>
+      <div id="listaOabsCfg"></div>
+      <div class="dupla">
+        <div>
+          <label for="oabCfg">Número da OAB</label>
+          <input type="text" id="oabCfg" inputmode="numeric" autocomplete="off" placeholder="só os números">
+        </div>
+        <div>
+          <label for="ufCfg">UF</label>
+          <select id="ufCfg"><option value="">UF</option></select>
+        </div>
+      </div>
+      <div class="acoes"><button type="button" class="secundario" id="btnAddOabCfg">Adicionar OAB</button></div>
+      <div class="msg erro" id="erroOabCfg" role="alert" hidden></div>
+    </div>
+
+    <div class="cartao" id="secaoProcessos">
+      <h3>Processos acompanhados</h3>
+      <ul class="processos" id="listaProcessosCfg"></ul>
+      <div class="dupla iguais">
+        <div>
+          <label for="cnjCfg">Número do processo</label>
+          <input type="text" id="cnjCfg" autocomplete="off" spellcheck="false" placeholder="pode colar com ou sem pontos">
+        </div>
+        <div>
+          <label for="apelidoCfg">Apelido (opcional)</label>
+          <input type="text" id="apelidoCfg" autocomplete="off" maxlength="60" placeholder="por exemplo, o nome do cliente">
+        </div>
+      </div>
+      <div class="acoes"><button type="button" class="secundario" id="btnAddProcessoCfg">Acompanhar</button></div>
+      <div class="msg info" id="buscandoProcessoCfg" hidden><span class="girando"></span>Consultando o DataJud para guardar o andamento atual. Pode levar até um minuto.</div>
+      <div class="msg erro" id="erroProcessoCfg" role="alert" hidden></div>
+      <div class="msg sucesso" id="okProcessoCfg" role="status" hidden></div>
+      <p class="nota">Os processos e as OABs são os mesmos do Telegram: o que você muda aqui aparece lá, e o contrário também.</p>
+    </div>
+
+    <div class="cartao">
+      <h3>Telegram</h3>
+      <p id="textoTelegramCfg"></p>
+      <div class="acoes">
+        <button type="button" class="secundario" id="btnTrocarBot">Conectar ou trocar o bot</button>
+        <button type="button" class="secundario" id="btnDesligarTelegram">Desligar o Telegram</button>
+      </div>
+      <div id="ancoraTelegramCfg"></div>
+    </div>
+
+    <div class="cartao">
+      <h3>Preferências</h3>
+      <label for="horaCfg">Hora do resumo diário</label>
+      <select id="horaCfg" class="curto"></select>
+      <label class="linha"><input type="checkbox" id="notifCfg"> <span>Notificação do navegador a cada publicação nova</span></label>
+      <div class="acoes"><button type="button" class="secundario" id="btnSalvarPrefs">Salvar preferências</button></div>
+      <div class="msg erro" id="erroPrefs" role="alert" hidden></div>
+      <div class="msg sucesso" id="okPrefs" hidden></div>
+    </div>
+
+    <div class="cartao">
+      <h3>Seus dados</h3>
+      <div class="acoes">
+        <button type="button" class="secundario" id="btnExportar">Exportar histórico (CSV)</button>
+        <button type="button" class="perigo" id="btnApagar">Apagar todos os meus dados</button>
+      </div>
+      <div class="msg erro" id="erroDados" role="alert" hidden></div>
+      <div class="aviso" id="confirmaApagar" hidden>
+        <strong>Apagar tudo?</strong>
+        <p>Isso remove deste computador o token do bot, as OABs, os processos, o histórico e as preferências, e desliga o robô. Não dá para desfazer. Os dados do DJEN e do Telegram não são afetados.</p>
+        <div class="acoes">
+          <button type="button" class="perigo" id="btnApagarSim">Apagar tudo</button>
+          <button type="button" class="secundario" id="btnApagarNao">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======== Bloco do Telegram (usado no passo 3 e nas configurações) ======== -->
+  <div id="blocoTelegram" hidden>
+    <h3>Crie o seu bot.</h3>
+    <p>O bot é o mensageiro que traz os avisos para o seu Telegram. A criação leva 2 minutos e é feita dentro do próprio Telegram.</p>
+    <ol class="numerada">
+      <li>Abra o <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>, o robô oficial do Telegram para criar bots (confira o selo azul de verificado).</li>
+      <li>Toque em Iniciar e envie a mensagem <span class="cmd">/newbot</span>.</li>
+      <li>Ele pergunta o <strong>nome</strong> do bot. Pode ser qualquer um, por exemplo: Meu Robô DJEN.</li>
+      <li>Depois pergunta o <strong>nome de usuário</strong>. Precisa ser único, sem espaços, e terminar em "bot", por exemplo: robo_djen_silva_bot. Se ele disser que já existe, tente outro.</li>
+      <li>O BotFather responde com o <strong>token</strong>: uma linha no formato números:letras, parecida com 123456789:AAH-exemplo.</li>
+      <li>Copie essa linha inteira e cole abaixo.</li>
+    </ol>
+    <div class="aviso">
+      <strong>Cuidado com o token</strong>
+      <p>O token é como a senha do bot: quem o tiver controla o seu bot. Não envie a ninguém e não cole em outro lugar além deste campo. Ele fica guardado só neste computador.</p>
+    </div>
+
+    <label for="token">Token do bot</label>
+    <input type="password" id="token" autocomplete="off" spellcheck="false" placeholder="123456789:AAH...">
+    <label class="linha"><input type="checkbox" id="mostrarToken"> <span>Mostrar o token enquanto digito</span></label>
+    <div class="acoes"><button type="button" id="btnVerificar">Verificar</button></div>
+    <div class="msg erro" id="erroToken" role="alert" hidden></div>
+    <div class="msg sucesso" id="okToken" hidden></div>
+
+    <div id="conectar" hidden>
+      <h3>Conecte o seu Telegram.</h3>
+      <p>Agora o bot precisa saber quem é você: clique em "Abrir meu bot" e, na conversa, toque em <strong>Iniciar</strong>.</p>
+      <p><a class="botao" id="linkBot" href="https://t.me/" target="_blank" rel="noopener">Abrir meu bot</a></p>
+      <p class="suave" id="textoCodigo"></p>
+      <div class="msg info" id="aguardando" hidden><span class="girando"></span><span id="textoAguardando">Esperando você tocar em Iniciar no Telegram.</span></div>
+      <div class="msg sucesso" id="okConexao" hidden></div>
+      <div class="msg erro" id="erroConexao" role="alert" hidden></div>
+      <div class="acoes"><button type="button" class="secundario" id="btnTentarDeNovo" hidden>Tentar de novo</button></div>
+    </div>
+  </div>
+</main>
+
+<footer class="rodape">O Robô DJEN é uma ferramenta gratuita da <a href="https://github.com/legalworkshop/robo-djen" target="_blank" rel="noopener">The Legal Workshop</a>.</footer>
+
+<script type="module" src="opcoes.js"></script>
+</body>
+</html>

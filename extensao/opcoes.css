@@ -1,0 +1,319 @@
+/* Robô DJEN: assistente e configurações, no padrão visual da The Legal Workshop.
+   Escuro só, ênfase tonal, Manrope embarcada (licença em fontes/OFL.txt). */
+
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-SemiBold.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --fundo: #121212;
+  --superficie: #1a1a1a;
+  --texto-1: #f1f1f1;   /* título, ênfase, campo:      16,6:1 sobre o fundo */
+  --texto-2: #a1a1a1;   /* corpo:                       7,3:1 sobre o fundo */
+  --texto-3: #8f8f8f;   /* legenda, numeral inativo:    5,8:1 sobre o fundo */
+  --acento: #eff1ff;
+  --filete: rgba(255, 255, 255, 0.10);
+  --filete-forte: rgba(255, 255, 255, 0.20);
+  --contorno: rgba(255, 255, 255, 0.50);
+  --raio: 4px;
+  --transicao: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* ilustração flat Bauhaus, paleta tonal sobre superfície escura */
+  --k: #c4c4c0; --n: #3a3a39; --p: #121212; --c1: #ffffff; --c2: #8f8f8c; --c3: #5e5e5b;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--texto-2);
+  background-color: var(--fundo);
+  background-image: radial-gradient(ellipse 52% 60% at 76% 34%, rgba(239, 241, 255, 0.07) 0%, rgba(239, 241, 255, 0.025) 45%, transparent 75%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---------- topo e rodapé ---------- */
+.topo { border-bottom: 1px solid var(--filete); }
+.topo-in {
+  max-width: 1240px; margin: 0 auto; padding: 18px 48px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.01em; color: var(--texto-1); margin: 0; }
+.assinatura { display: block; line-height: 0; opacity: 0.9; transition: var(--transicao); }
+.assinatura:hover { opacity: 1; }
+.assinatura img { height: 30px; width: auto; }
+
+.rodape {
+  max-width: 1144px; margin: 0 auto; padding: 20px 0 28px 0;
+  border-top: 1px solid var(--filete); font-size: 13px; color: var(--texto-3);
+}
+.rodape a { color: var(--texto-2); }
+
+/* ---------- tipografia ---------- */
+.tela { max-width: 1240px; margin: 0 auto; padding: 36px 48px 72px 48px; }
+h2 {
+  font-size: 44px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em;
+  color: var(--texto-1); margin: 0 0 18px 0;
+}
+.palco h2 { font-size: 64px; line-height: 1.02; letter-spacing: -0.03em; margin-bottom: 24px; }
+/* H3: uma regra só, com ponto final, como o H2 (subtítulo de bloco dos passos). */
+h3 { font-size: 22px; line-height: 1.3; font-weight: 700; letter-spacing: -0.01em; color: var(--texto-1); margin: 40px 0 12px 0; }
+p { margin: 0 0 12px 0; }
+p, li, .lede { text-wrap: pretty; }
+strong { color: var(--texto-1); font-weight: 600; }
+.forte { color: var(--texto-1); }
+/* Comando que o advogado copia (/start, /add, /newbot): destacado e selecionável de uma vez. */
+.cmd {
+  color: var(--texto-1); font-weight: 600; font-variant-numeric: tabular-nums;
+  -webkit-user-select: all; user-select: all; overflow-wrap: anywhere;
+}
+.lede { font-size: 19px; line-height: 1.55; color: var(--texto-2); max-width: 36em; margin-bottom: 28px; }
+.suave { color: var(--texto-3); font-size: 14px; }
+a { color: var(--texto-1); text-decoration: underline; text-decoration-color: rgba(241, 241, 241, 0.4); text-underline-offset: 3px; }
+a:hover { color: var(--acento); text-decoration-color: var(--acento); }
+ol, ul { margin: 0 0 12px 0; padding-left: 22px; }
+li { margin-bottom: 6px; }
+
+/* ---------- trilha dos passos ---------- */
+.progresso { margin: 0 0 48px 0; }
+.progresso .rotulo {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.trilha {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.trilha li { margin: 0; padding: 0 16px 14px 0; color: var(--texto-3); }
+.trilha .num {
+  display: block; font-size: 26px; line-height: 1; font-weight: 700; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums; margin-bottom: 8px;
+}
+.trilha .nome { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; }
+.barra { height: 2px; background: var(--filete-forte); }
+.barra > div { height: 100%; width: 0; background: var(--texto-1); transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+
+/* Passo atual em #f1f1f1, os já feitos em cinza de corpo, os próximos em cinza de legenda. */
+#assistente:has(#passo1:not([hidden])) .trilha li:nth-child(1),
+#assistente:has(#passo2:not([hidden])) .trilha li:nth-child(2),
+#assistente:has(#passo3:not([hidden])) .trilha li:nth-child(3),
+#assistente:has(#passo4:not([hidden])) .trilha li:nth-child(4),
+#assistente:has(#passo5:not([hidden])) .trilha li:nth-child(5) { color: var(--texto-1); }
+#assistente:has(#passo2:not([hidden])) .trilha li:nth-child(-n+1),
+#assistente:has(#passo3:not([hidden])) .trilha li:nth-child(-n+2),
+#assistente:has(#passo4:not([hidden])) .trilha li:nth-child(-n+3),
+#assistente:has(#passo5:not([hidden])) .trilha li:nth-child(-n+4) { color: var(--texto-2); }
+
+/* ---------- composição dos passos ---------- */
+.passo {
+  display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 80px; align-items: start;
+}
+.passo > .coluna { max-width: 680px; }
+.figura { margin: 0; position: sticky; top: 40px; }
+.figura .ilus { display: block; width: 100%; height: auto; }
+
+/* Abertura: frase à esquerda, ilustração HD-2D à direita, fundida no fundo. */
+.passo.palco { grid-template-columns: minmax(0, 1fr) 46%; column-gap: 56px; }
+.passo.palco > .coluna { max-width: 620px; }
+.ilustracao-palco { margin: -24px -24px 0 0; position: sticky; top: 24px; }
+.ilustracao-palco img {
+  display: block; width: 100%; height: auto;
+  -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 72%, transparent 100%);
+}
+
+/* ---------- blocos de texto com rótulo ---------- */
+.aviso { margin: 32px 0; }
+.aviso > strong {
+  display: block; font-size: 13px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--texto-1); padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--filete-forte);
+}
+.aviso ul, ol.numerada, ul.numerada { list-style: none; padding: 0; counter-reset: item; }
+.aviso ul > li, ol.numerada > li, ul.numerada > li {
+  position: relative; padding-left: 44px; margin-bottom: 12px; counter-increment: item;
+}
+.aviso ul > li::before, ol.numerada > li::before, ul.numerada > li::before {
+  content: counter(item, decimal-leading-zero);
+  position: absolute; left: 0; top: 1px;
+  font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: var(--texto-1);
+  font-variant-numeric: tabular-nums;
+}
+.aviso .fecho { color: var(--texto-1); margin-top: 16px; }
+
+.cartao {
+  background: var(--superficie); border: 1px solid var(--filete); border-radius: 8px;
+  padding: 20px 24px; margin: 20px 0;
+}
+.cartao.destaque {
+  background: none; border: 0; border-top: 1px solid var(--filete-forte); border-radius: 0;
+  padding: 20px 0 0 0; margin: 36px 0 8px 0; font-size: 17px;
+}
+.cartao.destaque h3 { margin: 0 0 6px 0; }
+#resumo5 .linha-resumo {
+  margin: 0 !important; padding: 10px 0; color: var(--texto-1);
+  border-bottom: 1px solid var(--filete); font-variant-numeric: tabular-nums;
+}
+#resumo5 .linha-resumo:first-child { padding-top: 0; }
+#resumo5 .linha-resumo:last-child { border-bottom: 0; padding-bottom: 0; }
+#resumo5 .rotulo-resumo { color: var(--texto-2); }
+#resumo5 .valor-resumo { color: var(--texto-1); }
+
+/* ---------- formulário ---------- */
+label { display: block; font-size: 14px; font-weight: 600; color: var(--texto-1); margin: 20px 0 8px 0; }
+label.linha {
+  font-weight: 400; font-size: 15px; color: var(--texto-2);
+  display: flex; gap: 12px; align-items: flex-start; margin: 20px 0;
+}
+label.linha input { margin-top: 4px; flex: none; width: 18px; height: 18px; accent-color: var(--texto-1); }
+input[type="text"], input[type="password"], select {
+  width: 100%; height: 46px; padding: 10px 14px;
+  border: 1px solid var(--filete-forte); border-radius: var(--raio);
+  font: inherit; font-size: 16px; background: var(--superficie); color: var(--texto-1);
+  transition: var(--transicao);
+}
+select.curto { width: 160px; }
+input::placeholder { color: var(--texto-3); opacity: 1; }
+input:focus, select:focus {
+  outline: none; border-color: rgba(239, 241, 255, 0.5); box-shadow: 0 0 0 3px rgba(239, 241, 255, 0.12);
+}
+button:focus-visible, a:focus-visible { outline: 2px solid var(--acento); outline-offset: 3px; }
+.dupla { display: flex; gap: 16px; }
+.dupla > div:first-child { flex: 1 1 auto; }
+.dupla > div:last-child { flex: 0 0 120px; }
+.dupla.iguais > div:first-child, .dupla.iguais > div:last-child { flex: 1 1 0; }
+
+/* ---------- botões ---------- */
+button, a.botao {
+  display: inline-block; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+  padding: 13px 24px; border-radius: var(--raio); cursor: pointer; text-decoration: none; text-align: center;
+  border: 1px solid var(--texto-1); background: var(--texto-1); color: var(--fundo);
+  transition: var(--transicao);
+}
+button:hover:not(:disabled), a.botao:hover {
+  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(239, 241, 255, 0.20); color: var(--fundo);
+}
+button.secundario { background: transparent; color: var(--texto-1); border-color: var(--contorno); }
+button.secundario:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.8); box-shadow: none; color: var(--texto-1); }
+button.perigo {
+  background: transparent; color: var(--texto-1); border: 1px solid var(--texto-1);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+button.perigo:hover:not(:disabled) { color: var(--texto-1); box-shadow: none; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+.acoes { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; align-items: center; }
+.acoes .espaco { flex: 1 1 auto; }
+.acoes.navegar { margin-top: 44px; padding-top: 24px; border-top: 1px solid var(--filete); }
+
+/* ---------- mensagens: erro e sucesso se distinguem por palavra e por marca, não só por tom ---------- */
+.msg {
+  position: relative; border-radius: var(--raio); padding: 12px 16px; margin: 16px 0;
+  background: var(--superficie); border: 1px solid var(--filete-forte); color: var(--texto-1); font-size: 15px;
+}
+.msg.erro { border-color: var(--contorno); }
+.msg.erro::before {
+  content: "Atenção"; display: block; margin-bottom: 4px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--texto-1);
+}
+.msg.sucesso { padding-left: 44px; }
+.msg.sucesso::before {
+  content: ""; position: absolute; left: 19px; top: 15px; width: 6px; height: 12px;
+  border-right: 2px solid var(--texto-1); border-bottom: 2px solid var(--texto-1); transform: rotate(45deg);
+}
+.msg.info { color: var(--texto-2); border-color: var(--filete); }
+
+.girando {
+  display: inline-block; width: 13px; height: 13px; margin-right: 10px; vertical-align: -2px;
+  border: 2px solid var(--filete-forte); border-top-color: var(--texto-1); border-radius: 50%;
+  animation: gira 0.9s linear infinite;
+}
+@keyframes gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .girando { animation-duration: 3s; } }
+
+/* ---------- listas ---------- */
+.lista-amostra { list-style: none; padding: 0; margin: 10px 0 0 0; }
+.lista-amostra li {
+  padding: 9px 0; margin: 0; border-top: 1px solid var(--filete); font-size: 14px;
+  color: var(--texto-2); font-variant-numeric: tabular-nums;
+}
+.chip {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 0; border-bottom: 1px solid var(--filete);
+}
+.chip > span { color: var(--texto-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip .acoes { margin: 0; }
+/* No passo 2 a lista acaba logo acima do filete da navegação: o último item não leva o seu. */
+#listaOabs2 .chip:last-child { border-bottom: 0; }
+.chip button { padding: 7px 14px; font-size: 13px; }
+.chip label { margin: 0; font-weight: 400; font-size: 14px; color: var(--texto-2); display: flex; gap: 8px; align-items: center; }
+.chip label input { accent-color: var(--texto-1); width: 16px; height: 16px; }
+
+/* ---------- configurações ---------- */
+.abertura-cfg {
+  display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: 80px; align-items: start;
+  margin-bottom: 40px;
+}
+.abertura-cfg .figura { position: static; }
+.abertura-cfg .coluna { max-width: 720px; }
+.estado-robo { margin: 8px 0 20px 0; }
+.estado-robo .linha-resumo { color: var(--texto-1); font-size: 18px; line-height: 1.5; }
+.estado-robo .linha-resumo + .linha-resumo { font-size: 15px; color: var(--texto-2); }
+/* Link para a página de histórico: botão secundário com a legenda do que há lá. */
+a.botao.secundario { background: transparent; color: var(--texto-1); border-color: var(--contorno); }
+a.botao.secundario:hover { border-color: rgba(255, 255, 255, 0.8); box-shadow: none; color: var(--texto-1); }
+.atalho-historico { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 0 0 24px 0; }
+.atalho-historico .suave { font-size: 14px; }
+
+#configuracoes > .cartao {
+  display: grid; grid-template-columns: 220px minmax(0, 720px); column-gap: 64px;
+  background: none; border: 0; border-top: 1px solid var(--filete-forte); border-radius: 0;
+  padding: 32px 0; margin: 0;
+}
+#configuracoes > .cartao > * { grid-column: 2; }
+#configuracoes > .cartao > h3 { grid-column: 1; grid-row: 1 / span 20; margin: 0; font-size: 18px; }
+#configuracoes > .cartao > :nth-child(2) { margin-top: 0; }
+#configuracoes > .cartao .dupla label { margin-top: 20px; }
+#configuracoes > .cartao > label:first-of-type { margin-top: 0; }
+
+/* processos acompanhados */
+/* Sem filete no topo: o da seção já está logo acima. */
+.processos { list-style: none; padding: 0; margin: 0 0 8px 0; }
+.processos > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; row-gap: 4px;
+  padding: 16px 0; margin: 0; border-bottom: 1px solid var(--filete);
+}
+.processos .proc-nome, .processos .proc-meta { grid-column: 1; }
+.processos .proc-nome { color: var(--texto-1); font-weight: 600; font-size: 16px; }
+.processos .proc-meta { font-size: 14px; color: var(--texto-2); font-variant-numeric: tabular-nums; }
+.processos .proc-detalhe { grid-column: 1; font-size: 14px; color: var(--texto-3); margin: 2px 0 0 0; }
+.processos .proc-acao { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
+.processos .proc-acao button { padding: 7px 14px; font-size: 13px; }
+.processos .proc-confirma {
+  grid-column: 1 / -1; margin-top: 10px; padding: 14px 16px;
+  background: var(--superficie); border: 1px solid var(--contorno); border-radius: var(--raio);
+}
+.processos .proc-confirma p { color: var(--texto-1); margin: 0; font-size: 15px; }
+.processos .proc-confirma .acoes { margin-top: 12px; }
+.processos .proc-confirma button { padding: 9px 16px; font-size: 13px; }
+.processos > li.vazio { display: block; color: var(--texto-3); font-size: 14px; }
+.nota {
+  margin: 24px 0 0 0; padding-top: 14px; border-top: 1px solid var(--filete);
+  font-size: 14px; color: var(--texto-3);
+}
+
+/* ---------- telas estreitas ---------- */
+@media (max-width: 980px) {
+  .passo, .passo.palco, .abertura-cfg { grid-template-columns: minmax(0, 1fr); }
+  .figura { display: none; }
+  .ilustracao-palco { position: static; max-width: 360px; margin: 0 0 8px 0; grid-row: 1; }
+  #configuracoes > .cartao { grid-template-columns: minmax(0, 1fr); }
+  #configuracoes > .cartao > *, #configuracoes > .cartao > h3 { grid-column: 1; grid-row: auto; }
+  #configuracoes > .cartao > h3 { margin-bottom: 16px; }
+  .trilha .nome { display: none; }
+  .palco h2 { font-size: 44px; }
+  .topo-in, .tela { padding-left: 20px; padding-right: 20px; }
+  .rodape { margin: 0 20px; }
+}

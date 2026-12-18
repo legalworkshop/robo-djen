@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=380">
+  <title>Robô DJEN</title>
+  <link rel="stylesheet" href="painel.css">
+</head>
+<body>
+<header class="topo">
+  <h1>Robô DJEN</h1>
+  <img class="assinatura" src="marca/logo-horizontal-light.png" width="73" height="27" alt="The Legal Workshop">
+</header>
+<main class="tela">
+
+  <!-- Sem configuração -->
+  <div id="semConfig" hidden>
+    <div class="situacao info">O robô ainda não foi configurado. A configuração leva poucos minutos.</div>
+    <p><button type="button" class="largo" id="btnConfigurar">Configurar agora</button></p>
+  </div>
+
+  <!-- Com configuração -->
+  <div id="comConfig" hidden>
+    <div class="situacao" id="situacao"></div>
+    <div class="situacao erro" id="avisoLacuna" hidden>
+      <span id="textoLacuna"></span>
+      <button type="button" class="secundario pequeno" id="btnDispensarLacuna">Dispensar o aviso</button>
+    </div>
+    <div class="situacao pausado" id="avisoPausa" hidden>O robô está pausado: nada é enviado, nem o resumo diário. Para retomar, abra as configurações ou envie /retomar ao bot.</div>
+    <p class="consultar"><button type="button" class="largo" id="btnConsultar">Consultar agora</button></p>
+    <div class="msg erro" id="erroConsulta" role="alert" hidden></div>
+    <div class="msg sucesso" id="okConsulta" role="status" hidden></div>
+
+    <div id="blocoPendentes" hidden>
+      <h2>Encontradas e ainda não avisadas</h2>
+      <p class="suave">O robô achou estas publicações no DJEN, mas o aviso ainda não saiu. Ele tenta de novo a cada meia hora; confira cada uma no DJEN.</p>
+      <ul class="itens" id="listaPendentes"></ul>
+    </div>
+
+    <h2>Últimas publicações</h2>
+    <ul class="itens" id="listaPublicacoes"></ul>
+    <div class="fim-publicacoes">
+      <a href="historico.html" class="atalho pagina" id="linkHistoricoLista" target="_blank">Ver todas no histórico</a>
+      <button type="button" class="link" id="btnMaisPublicacoes" aria-controls="listaPublicacoes" hidden></button>
+    </div>
+
+    <nav class="atalhos">
+      <a href="historico.html" class="atalho pagina" id="linkHistorico" target="_blank">Histórico</a>
+      <a href="#" class="atalho pagina" id="linkConfig">Configurações</a>
+      <button type="button" class="atalho" id="btnProcessos" aria-expanded="false" aria-controls="blocoProcessos">Processos acompanhados <span class="conta" id="contaProcessos"></span></button>
+    </nav>
+
+    <div id="blocoProcessos" hidden>
+      <ul class="itens" id="listaProcessos"></ul>
+      <div class="novo-processo">
+        <input type="text" id="novoProcesso" autocomplete="off" placeholder="Número CNJ e, se quiser, um apelido" aria-label="Número do processo e apelido">
+        <button type="button" class="secundario" id="btnAdicionar">Acompanhar</button>
+      </div>
+      <div class="msg erro" id="erroProcesso" role="alert" hidden></div>
+      <div class="msg sucesso" id="okProcesso" role="status" hidden></div>
+    </div>
+  </div>
+</main>
+<footer class="rodape">O Robô DJEN é uma ferramenta gratuita da <a href="https://github.com/legalworkshop/robo-djen" target="_blank" rel="noopener">The Legal Workshop</a>.</footer>
+<script type="module" src="painel.js"></script>
+</body>
+</html>

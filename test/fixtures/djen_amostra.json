@@ -1,0 +1,145 @@
+{
+  "status": "success",
+  "message": "Sucesso",
+  "count": 3,
+  "items": [
+    {
+      "id": 900000001,
+      "data_disponibilizacao": "2026-12-15",
+      "siglaTribunal": "TJSP",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "Foro de Cidade Exemplo - 1ª Vara Cível",
+      "idOrgao": 1001,
+      "texto": "Processo 0004321-40.2021.8.26.0100 - Procedimento Comum Cível - Contratos - Maria Exemplo da Silva - Empresa Fictícia Ltda. - Fica a parte autora intimada para, no prazo de 15 dias, manifestar-se sobre a contestação e os documentos que a acompanham, sob pena de preclusão. Advogado: ADVOGADO FICTICIO DE TESTE (OAB 123456/SP).",
+      "numero_processo": "00043214020218260100",
+      "meio": "D",
+      "link": "https://www.dje.exemplo.jus.br",
+      "tipoDocumento": "Intimação",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 101,
+      "ativo": true,
+      "hash": "hashSintetico0000000000000000001",
+      "status": "P",
+      "motivo_cancelamento": null,
+      "data_cancelamento": null,
+      "datadisponibilizacao": "15/12/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0004321-40.2021.8.26.0100",
+      "destinatarios": [
+        {
+          "comunicacao_id": 900000001,
+          "nome": "MARIA EXEMPLO DA SILVA",
+          "polo": "A"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 9000000010,
+          "comunicacao_id": 900000001,
+          "advogado_id": 900000001,
+          "created_at": "2026-01-10T10:00:00",
+          "updated_at": "2026-01-10T10:00:00",
+          "advogado": {
+            "id": 900000001,
+            "nome": "ADVOGADO FICTICIO DE TESTE",
+            "numero_oab": "123456",
+            "uf_oab": "SP"
+          }
+        }
+      ]
+    },
+    {
+      "id": 900000002,
+      "data_disponibilizacao": "2026-12-14",
+      "siglaTribunal": "TJRJ",
+      "tipoComunicacao": "Lista de distribuição",
+      "nomeOrgao": "2ª Vara Cível de Comarca Exemplo",
+      "idOrgao": 1002,
+      "texto": "Processo 0012345-29.2019.8.19.0001. Distribuído por sorteio ao Gabinete do Desembargador Fulano de Tal (fictício). Segue a relação.\n\n   Texto   com    espaços   irregulares   para testar normalização <b>e</b> símbolos & especiais.",
+      "numero_processo": "00123452920198190001",
+      "meio": "D",
+      "link": "https://www.dje.exemplo.jus.br",
+      "tipoDocumento": "Lista de distribuição",
+      "nomeClasse": "APELAÇÃO CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 102,
+      "ativo": true,
+      "hash": "hashSintetico0000000000000000002",
+      "status": "P",
+      "motivo_cancelamento": null,
+      "data_cancelamento": null,
+      "datadisponibilizacao": "14/12/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0012345-29.2019.8.19.0001",
+      "destinatarios": [
+        {
+          "comunicacao_id": 900000002,
+          "nome": "JOSÉ FICTÍCIO PEREIRA",
+          "polo": "A"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 9000000020,
+          "comunicacao_id": 900000002,
+          "advogado_id": 900000002,
+          "created_at": "2026-01-10T10:00:00",
+          "updated_at": "2026-01-10T10:00:00",
+          "advogado": {
+            "id": 900000002,
+            "nome": "ADVOGADO FICTICIO DE TESTE",
+            "numero_oab": "123456",
+            "uf_oab": "SP"
+          }
+        }
+      ]
+    },
+    {
+      "id": 900000003,
+      "data_disponibilizacao": "2026-12-12",
+      "siglaTribunal": "STJ",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "Gabinete do Ministro Exemplo",
+      "idOrgao": 1003,
+      "texto": "Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. Intimação para ciência da decisão monocrática proferida nos autos. ",
+      "numero_processo": "00007775920223000000",
+      "meio": "D",
+      "link": "https://www.dje.exemplo.jus.br",
+      "tipoDocumento": "Intimação",
+      "nomeClasse": "AGRAVO EM RECURSO ESPECIAL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 103,
+      "ativo": true,
+      "hash": "hashSintetico0000000000000000003",
+      "status": "P",
+      "motivo_cancelamento": null,
+      "data_cancelamento": null,
+      "datadisponibilizacao": "12/12/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0000777-59.2022.3.00.0000",
+      "destinatarios": [
+        {
+          "comunicacao_id": 900000003,
+          "nome": "EMPRESA SINTÉTICA S.A.",
+          "polo": "A"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 9000000030,
+          "comunicacao_id": 900000003,
+          "advogado_id": 900000003,
+          "created_at": "2026-01-10T10:00:00",
+          "updated_at": "2026-01-10T10:00:00",
+          "advogado": {
+            "id": 900000003,
+            "nome": "ADVOGADO FICTICIO DE TESTE",
+            "numero_oab": "123456",
+            "uf_oab": "SP"
+          }
+        }
+      ]
+    }
+  ]
+}

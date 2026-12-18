@@ -1,0 +1,180 @@
+{
+  "took": 120,
+  "timed_out": false,
+  "_shards": {
+    "total": 20,
+    "successful": 20,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 2,
+      "relation": "eq"
+    },
+    "max_score": 14.2,
+    "hits": [
+      {
+        "_index": "api_publica_tjsp",
+        "_id": "TJSP_G1_00043214020218260100",
+        "_score": 14.2,
+        "_source": {
+          "id": "TJSP_G1_00043214020218260100",
+          "tribunal": "TJSP",
+          "grau": "G1",
+          "numeroProcesso": "00043214020218260100",
+          "dataAjuizamento": "20210201100000",
+          "nivelSigilo": 0,
+          "orgaoJulgador": {
+            "codigo": 9999,
+            "nome": "01 VARA CIVEL EXEMPLO"
+          },
+          "classe": {
+            "codigo": 7,
+            "nome": "Procedimento Comum Cível"
+          },
+          "sistema": {
+            "codigo": 3,
+            "nome": "SAJ"
+          },
+          "formato": {
+            "codigo": 1,
+            "nome": "Eletrônico"
+          },
+          "dataHoraUltimaAtualizacao": "2026-10-09T21:37:22.928000Z",
+          "@timestamp": "2026-10-09T21:37:22.928000Z",
+          "movimentos": [
+            {
+              "codigo": 26,
+              "dataHora": "2021-02-01T10:05:00.000Z",
+              "nome": "Distribuição",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              },
+              "complementosTabelados": [
+                {
+                  "codigo": 2,
+                  "descricao": "tipo_de_distribuicao_redistribuicao",
+                  "valor": 1,
+                  "nome": "sorteio"
+                }
+              ]
+            },
+            {
+              "codigo": 51,
+              "dataHora": "2021-02-03T12:00:00.000Z",
+              "nome": "Conclusão",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              },
+              "complementosTabelados": [
+                {
+                  "codigo": 3,
+                  "descricao": "tipo_de_conclusao",
+                  "valor": 6,
+                  "nome": "para decisão"
+                }
+              ]
+            },
+            {
+              "codigo": 123,
+              "dataHora": "2026-08-06T16:23:13.000Z",
+              "nome": "Remessa",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              },
+              "complementosTabelados": [
+                {
+                  "codigo": 18,
+                  "descricao": "motivo_da_remessa",
+                  "valor": 40,
+                  "nome": "outros motivos"
+                }
+              ]
+            },
+            {
+              "codigo": 123,
+              "dataHora": "2026-08-06T19:23:13.000Z",
+              "nome": "Remessa",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              },
+              "complementosTabelados": [
+                {
+                  "codigo": 18,
+                  "descricao": "motivo_da_remessa",
+                  "valor": 40,
+                  "nome": "outros motivos"
+                }
+              ]
+            },
+            {
+              "codigo": 11010,
+              "dataHora": "2026-09-28T09:00:00.000Z",
+              "nome": "Mero expediente",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "_index": "api_publica_tjsp",
+        "_id": "TJSP_G2_00043214020218260100",
+        "_score": 14.1,
+        "_source": {
+          "id": "TJSP_G2_00043214020218260100",
+          "tribunal": "TJSP",
+          "grau": "G2",
+          "numeroProcesso": "00043214020218260100",
+          "dataAjuizamento": "20210201100000",
+          "nivelSigilo": 0,
+          "orgaoJulgador": {
+            "codigo": 9999,
+            "nome": "01 VARA CIVEL EXEMPLO"
+          },
+          "classe": {
+            "codigo": 198,
+            "nome": "Apelação Cível"
+          },
+          "sistema": {
+            "codigo": 3,
+            "nome": "SAJ"
+          },
+          "formato": {
+            "codigo": 1,
+            "nome": "Eletrônico"
+          },
+          "dataHoraUltimaAtualizacao": "2026-10-21T01:00:00.000000Z",
+          "@timestamp": "2026-10-21T01:00:00.000000Z",
+          "movimentos": [
+            {
+              "codigo": 26,
+              "dataHora": "2026-10-01T14:00:00.000Z",
+              "nome": "Distribuição",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              }
+            },
+            {
+              "codigo": 92,
+              "dataHora": "2026-10-20T03:01:45.000Z",
+              "nome": "Publicação",
+              "orgaoJulgador": {
+                "codigo": "9999",
+                "nome": "01 VARA CIVEL EXEMPLO"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

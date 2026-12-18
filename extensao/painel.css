@@ -1,0 +1,165 @@
+/* Robô DJEN: painel do ícone (380 px), no padrão visual da The Legal Workshop.
+   Escuro só, ênfase tonal, Manrope embarcada (licença em fontes/OFL.txt). */
+
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-SemiBold.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('fontes/Manrope-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --fundo: #121212;
+  --superficie: #1a1a1a;
+  --texto-1: #f1f1f1;   /* 16,6:1 sobre o fundo */
+  --texto-2: #a1a1a1;   /*  7,3:1 */
+  --texto-3: #8f8f8f;   /*  5,8:1 */
+  --acento: #eff1ff;
+  --filete: rgba(255, 255, 255, 0.10);
+  --filete-forte: rgba(255, 255, 255, 0.20);
+  --contorno: rgba(255, 255, 255, 0.50);
+  --raio: 4px;
+  --transicao: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  width: 380px;
+  font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  font-size: 14px; line-height: 1.5; color: var(--texto-2);
+  background-color: var(--fundo);
+  background-image: radial-gradient(ellipse 90% 220px at 50% 0%, rgba(239, 241, 255, 0.06), transparent 80%);
+  background-repeat: no-repeat;
+  -webkit-font-smoothing: antialiased;
+}
+
+.topo {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 18px 11px 18px; border-bottom: 1px solid var(--filete);
+}
+h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.01em; color: var(--texto-1); margin: 0; }
+/* 27 px de altura: o nome "the legal workshop" fica legível no logo horizontal. */
+.assinatura { height: 27px; width: auto; opacity: 0.9; }
+
+.tela { padding: 14px 18px 4px 18px; }
+h2 {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--texto-1); margin: 16px 0 6px 0;
+}
+p { margin: 0 0 10px 0; }
+p, li { text-wrap: pretty; }
+a { color: var(--texto-1); text-decoration: underline; text-decoration-color: rgba(241, 241, 241, 0.4); text-underline-offset: 3px; }
+a:hover { color: var(--acento); }
+.suave { color: var(--texto-3); font-size: 13px; }
+
+/* Situação: o estado de falha leva a palavra "Atenção"; o pausado, a palavra "Pausado". */
+.situacao {
+  position: relative; padding: 12px 14px 12px 34px; margin-bottom: 10px; border-radius: var(--raio);
+  background: var(--superficie); border: 1px solid var(--filete); color: var(--texto-1); font-size: 14px;
+}
+.situacao::before {
+  content: ""; position: absolute; left: 14px; top: 18px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--texto-1);
+}
+.situacao.info::before { background: transparent; border: 2px solid var(--texto-2); width: 8px; height: 8px; }
+.situacao.erro, .situacao.pausado { padding-left: 14px; border-color: var(--contorno); }
+.situacao.erro::before, .situacao.pausado::before {
+  position: static; display: block; width: auto; height: auto; border-radius: 0; background: none; border: 0;
+  margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--texto-1);
+}
+.situacao.erro::before { content: "Atenção"; }
+.situacao.pausado::before { content: "Pausado"; }
+
+button, a.botao {
+  display: inline-block; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+  padding: 11px 18px; border-radius: var(--raio); cursor: pointer; text-decoration: none; text-align: center;
+  border: 1px solid var(--texto-1); background: var(--texto-1); color: var(--fundo); transition: var(--transicao);
+}
+button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 16px rgba(239, 241, 255, 0.20); }
+button.largo { width: 100%; }
+button.secundario { background: transparent; color: var(--texto-1); border-color: var(--contorno); }
+button.secundario:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.8); box-shadow: none; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+button.pequeno { padding: 6px 10px; font-size: 12px; margin-top: 8px; }
+.situacao.erro button.pequeno { display: block; }
+input[type="text"] {
+  width: 100%; height: 40px; padding: 8px 12px; border: 1px solid var(--filete-forte); border-radius: var(--raio);
+  font: inherit; font-size: 14px; background: var(--superficie); color: var(--texto-1); transition: var(--transicao);
+}
+input::placeholder { color: var(--texto-3); opacity: 1; }
+input:focus { outline: none; border-color: rgba(239, 241, 255, 0.5); box-shadow: 0 0 0 3px rgba(239, 241, 255, 0.12); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
+.msg {
+  position: relative; border-radius: var(--raio); padding: 10px 12px; margin: 10px 0;
+  background: var(--superficie); border: 1px solid var(--filete-forte); color: var(--texto-1); font-size: 13px;
+}
+.msg.erro { border-color: var(--contorno); }
+.msg.erro::before {
+  content: "Atenção"; display: block; margin-bottom: 2px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+}
+.msg.sucesso { padding-left: 36px; }
+.msg.sucesso::before {
+  content: ""; position: absolute; left: 15px; top: 12px; width: 5px; height: 10px;
+  border-right: 2px solid var(--texto-1); border-bottom: 2px solid var(--texto-1); transform: rotate(45deg);
+}
+
+ul.itens { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--filete); }
+ul.itens li { padding: 8px 0; border-bottom: 1px solid var(--filete); }
+.itens .titulo { font-weight: 600; color: var(--texto-1); font-variant-numeric: tabular-nums; }
+.itens .linha2 { color: var(--texto-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.itens .detalhe { color: var(--texto-3); font-size: 13px; margin-top: 2px; }
+.vazio { color: var(--texto-3); font-size: 13px; }
+.itens .acoes-item { margin-top: 8px; }
+.itens .acoes-item button { padding: 5px 10px; font-size: 12px; }
+.novo-processo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.novo-processo input { flex: 1 1 100%; }
+.novo-processo button { padding: 0 18px; height: 40px; }
+
+.consultar { margin: 0 0 4px 0; }
+
+/* Fim da lista: primeiro o caminho para o histórico inteiro, que é o que quem quer ver mais para
+   trás procura; à direita, "Mostrar mais", que só expande as dez últimas aqui mesmo. */
+.fim-publicacoes {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 8px;
+}
+button.link {
+  display: inline; padding: 0; border: 0; background: none; color: var(--texto-2);
+  font-size: 13px; font-weight: 600; text-decoration: underline; text-decoration-color: rgba(241, 241, 241, 0.4);
+  text-underline-offset: 3px;
+}
+button.link:hover:not(:disabled) { transform: none; box-shadow: none; color: var(--texto-1); }
+
+/* Atalhos: em cima, as duas páginas que abrem em aba (histórico e configurações), lado a lado;
+   embaixo, os processos, que abrem a lista aqui mesmo, logo abaixo do botão. */
+.atalhos {
+  display: grid; grid-template-columns: auto auto; justify-content: space-between; align-items: center;
+  row-gap: 6px; column-gap: 12px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--filete-forte);
+}
+.atalhos #btnProcessos { grid-column: 1 / -1; justify-self: start; }
+/* Seta para a direita: o link leva a outra página (abre em aba); o chevron para baixo abre aqui. */
+a.atalho.pagina::after {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 7px; vertical-align: 2px;
+  border-top: 2px solid var(--texto-2); border-right: 2px solid var(--texto-2); transform: rotate(45deg);
+}
+.atalho {
+  padding: 4px 0; border: 0; background: none; color: var(--texto-1);
+  font-size: 14px; font-weight: 600; line-height: 1.3;
+  text-decoration: underline; text-decoration-color: rgba(241, 241, 241, 0.4); text-underline-offset: 3px;
+}
+button.atalho:hover:not(:disabled) { transform: none; box-shadow: none; color: var(--acento); }
+.atalho .conta { color: var(--texto-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+button.atalho::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; vertical-align: 2px;
+  border-right: 2px solid var(--texto-2); border-bottom: 2px solid var(--texto-2); transform: rotate(45deg);
+}
+button.atalho[aria-expanded="true"]::after { transform: rotate(-135deg); vertical-align: -1px; }
+#blocoProcessos { margin-top: 10px; }
+
+.rodape {
+  padding: 10px 18px 12px 18px; font-size: 12px; color: var(--texto-3);
+  border-top: 1px solid var(--filete); margin-top: 12px;
+}
+.rodape a { color: var(--texto-2); }

@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Robô DJEN",
+  "version": "1.0.0",
+  "description": "Avisa no Telegram e no navegador as publicações do DJEN na sua OAB e o andamento de processos. Gratuito, da The Legal Workshop.",
+  "minimum_chrome_version": "120",
+  "homepage_url": "https://github.com/legalworkshop/robo-djen",
+  "permissions": ["storage", "alarms", "notifications", "contextMenus"],
+  "host_permissions": [
+    "https://comunicaapi.pje.jus.br/*",
+    "https://api-publica.datajud.cnj.jus.br/*",
+    "https://datajud-wiki.cnj.jus.br/*",
+    "https://api.telegram.org/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "opcoes.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "Robô DJEN",
+    "default_popup": "painel.html",
+    "default_icon": {
+      "16": "icones/icone-16.png",
+      "32": "icones/icone-32.png"
+    }
+  },
+  "icons": {
+    "16": "icones/icone-16.png",
+    "32": "icones/icone-32.png",
+    "48": "icones/icone-48.png",
+    "128": "icones/icone-128.png"
+  }
+}
