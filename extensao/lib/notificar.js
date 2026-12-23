@@ -184,10 +184,13 @@ export async function publicacoesSoNoNavegador(pubs, config) {
   return ultimo;
 }
 
-/** Avisa que a consulta ao DJEN falhou, pelos dois canais. */
-export async function falha(erro, config) {
-  const t = await enviarTelegram(mensagens.falhaDjen(erro), config);
-  const aviso = mensagens.notificacaoFalha(erro);
+/**
+ * Avisa, pelos dois canais, que o dia terminou sem nenhuma consulta bem-sucedida ao DJEN.
+ * @param {{tentativas: number, primeira: string, ultima: string, erro: string}} info
+ */
+export async function falhaDoDia(info, config) {
+  const t = await enviarTelegram(mensagens.falhaDjenDia(info), config);
+  const aviso = mensagens.notificacaoFalhaDjenDia(info);
   const n = await avisarNavegador("falha-djen", aviso.titulo, aviso.corpo, config);
   return { ok: t.ok || n.ok, erro: t.ok ? n.erro : t.erro, pulou: t.pulou && n.pulou };
 }

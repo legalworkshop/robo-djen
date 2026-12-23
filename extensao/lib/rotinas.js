@@ -20,7 +20,14 @@
  *   idsMostradosNavegador: publicações que já saíram como notificação do navegador enquanto o
  *     Telegram recusava (não se repetem)
  *   ultimaLacuna: { de, ate, em } período que ficou fora da busca, até o advogado dispensar
- *   ultimaDjenOk, ultimoAlertaFalha, resumoEnviadoEm (data "AAAA-MM-DD")
+ *   ultimaDjenOk, resumoEnviadoEm (data "AAAA-MM-DD")
+ *   djenDia: { dia, tentativas, primeira, ultima, sucesso, erro, avisoEm } as consultas ao DJEN do
+ *     dia (tentativas = rodadas cheias; sucesso = instante da primeira rodada em que o DJEN respondeu
+ *     tudo, sem processo para o lote seguinte); base do aviso do fim do dia (avisarFalhaDoDia)
+ *   djenSemContatoDesde: instante da primeira falha desde a última consulta bem-sucedida
+ *   djenRetomada: { de, ate, em } período conferido quando o DJEN voltou depois de dia(s) sem
+ *     contato; sai uma vez no resumo seguinte
+ *   avisoEnvioDia: data do último aviso de falha de envio (um por dia)
  *   djenProcessosFaltam, djenProcessosIni: processos acompanhados deixados para o lote seguinte e a
  *     janela em que a rodada começou; djenLoteSemProgresso: rodadas seguidas em que o lote ficou
  *     para depois sem consultar nenhum processo (LOTES_SEM_PROGRESSO_FALHA)
@@ -42,7 +49,7 @@
  * Tempos medidos em duração (orçamento do DataJud, keepalive) usam Date.now(); toda decisão de
  * calendário (janela, hora do resumo, validade da trava, alerta de 6 h) usa agora() de util.js.
  */
-import { agora, hoje, somarDias, dataDoInstante, horaLocal, horaBr, dormir,
+import { agora, hoje, somarDias, dataDoInstante, horaLocal, horaBr, minutosDoDia, dormir,
   descreverMovimento, cnjFormatar, cnjValido } from "./util.js";
 import * as armazem from "./armazem.js";
 import * as notificar from "./notificar.js";
@@ -64,7 +71,7 @@ export const SITUACAO_NAO_LOCALIZADO = comandos.SITUACAO_NAO_LOCALIZADO;
 /** Situação do processo de tribunal sem índice no DataJud: entra pelo DJEN, e o DataJud nunca é consultado. */
 export const SITUACAO_SEM_DATAJUD = comandos.SITUACAO_SEM_DATAJUD;
 
-export const NOMES_ALARMES = { comandos: "comandos", djen: "djen", datajud: "datajud", resumo: "resumo", recuperacao: "djen-startup", lote: "djen-lote" };
+export const NOMES_ALARMES = { comandos: "comandos", djen: "djen", datajud: "datajud", resumo: "resumo", recuperacao: "djen-startup", lote: "djen-lote", avisoDia: "djen-aviso-dia" };
 
 /** comandos a cada 30 s (mínimo do chrome.alarms desde o Chrome 120). */
 export const PERIODOS_MIN = { comandos: 0.5, djen: 30, datajud: 60, resumo: 30 };
@@ -90,13 +97,23 @@ export const CHAMADAS_SEM_CABECALHO = 15;
 /**
  * Rodadas seguidas em que o lote de processos ficou para depois sem consultar nenhum processo
  * (o DJEN limitando as consultas, ou sem tempo na rodada). A partir daí a rodada conta como falha
- * do DJEN: alerta pelo caminho de sempre (alertarFalhaDjen, no máximo a cada 6 h) e o lote deixa de
- * se repetir a cada minuto, voltando ao alarme de 30 min.
+ * do DJEN: entra no aviso do fim do dia sem consulta bem-sucedida (avisarFalhaDoDia, um por dia e
+ * fora do silêncio noturno) e o lote deixa de se repetir a cada minuto, voltando ao alarme de 30 min.
  */
 export const LOTES_SEM_PROGRESSO_FALHA = 5;
 /** Folga de tempo para começar a consulta de mais um processo dentro do prazo da rodada. */
 export const MARGEM_PROCESSO_MS = 35 * 1000;
-export const ALERTA_INTERVALO_MS = 6 * 60 * 60 * 1000;
+/**
+ * Aviso de falha do DJEN (versão 1.1.1): falha passageira não vira mensagem. A rotina continua
+ * tentando a cada 30 min e, se o dia chegar a AVISO_FALHA_DIA_MIN (minutos desde 0h, São Paulo:
+ * depois da janela das 19h e das tentativas seguintes) sem nenhuma consulta bem-sucedida e com pelo
+ * menos MIN_TENTATIVAS_AVISO_DIA rodadas, sai um aviso só. Nenhum aviso de falha (DJEN, limite de
+ * consultas, envio) entre SILENCIO_INICIO_H e SILENCIO_FIM_H.
+ */
+export const AVISO_FALHA_DIA_MIN = 20 * 60 + 30;
+export const MIN_TENTATIVAS_AVISO_DIA = 2;
+export const SILENCIO_INICIO_H = 21;
+export const SILENCIO_FIM_H = 7;
 export const RECUPERACAO_MS = 12 * 60 * 60 * 1000;
 export const TRAVA_MS = 5 * 60 * 1000;
 export const FALHAS_SEGUIDAS_DATAJUD = 3;
@@ -193,6 +210,7 @@ export async function despachar(nome) {
     case NOMES_ALARMES.recuperacao: return rotinaDjen();
     case NOMES_ALARMES.datajud: return rotinaDatajud();
     case NOMES_ALARMES.resumo: return rotinaResumo();
+    case NOMES_ALARMES.avisoDia: return { ok: true, avisou: await avisarFalhaDoDia() };
     default: return { ok: true, pulou: true, motivo: "alarme desconhecido" };
   }
 }
@@ -387,24 +405,106 @@ export function janelaDeBusca(hojeIso, ultimaOkIso, basePendente) {
   return { ini: teto, lacuna: { de: base, ate: somarDias(teto, -1) } };
 }
 
-/** Avisa a falha no máximo uma vez a cada 6 h, pelo Telegram e pela notificação do navegador. */
-export async function alertarFalhaDjen(erro, config) {
-  const estado = await ler("estado");
-  if (agora().getTime() - instanteMs(estado.ultimoAlertaFalha) < ALERTA_INTERVALO_MS) return false;
-  await mesclarEstado({ ultimoAlertaFalha: agoraIso() });
-  const r = await notificar.falha(erro, config);
-  if (!r.ok) await registrar("djen", "aviso", "Não foi possível avisar a falha do DJEN: " + r.erro, agora());
+/** Dentro do silêncio noturno dos avisos de falha (SILENCIO_INICIO_H às SILENCIO_FIM_H, São Paulo)? */
+export function emSilencio(agoraData) {
+  const h = horaLocal(agoraData || agora());
+  return h >= SILENCIO_INICIO_H || h < SILENCIO_FIM_H;
+}
+
+/** Instante (ms) do horário do aviso do fim do dia (AVISO_FALHA_DIA_MIN) na data "AAAA-MM-DD". */
+export function instanteAvisoDoDia(dia) {
+  const hh = String(Math.floor(AVISO_FALHA_DIA_MIN / 60)).padStart(2, "0");
+  const mm = String(AVISO_FALHA_DIA_MIN % 60).padStart(2, "0");
+  // São Paulo não tem horário de verão desde 2019: o deslocamento é fixo em -03:00.
+  return Date.parse(dia + "T" + hh + ":" + mm + ":00-03:00");
+}
+
+/**
+ * Registro do dia das consultas ao DJEN depois de uma rodada. Pura. Dia novo começa zerado, salvo
+ * quando a última consulta bem-sucedida já é de hoje sem registro do dia (atualização da 1.1.0 no
+ * meio do dia): ela conta como o sucesso do dia.
+ * @param {Object} anterior estado.djenDia
+ * @param {{em: string, dia: string, cheia: boolean, sucesso: boolean, erro: string}} rodada cheia =
+ *   rodada que consultou as OABs (a continuação do lote não conta como tentativa nova)
+ * @param {string=} ultimaOkIso estado.ultimaDjenOk antes da rodada
+ */
+export function registrarRodadaDoDia(anterior, rodada, ultimaOkIso) {
+  const r = rodada || {};
+  const d = anterior && anterior.dia === r.dia
+    ? Object.assign({}, anterior)
+    : { dia: r.dia, tentativas: 0, primeira: "", ultima: "", sucesso: "", erro: "", avisoEm: "" };
+  if (!(anterior && anterior.dia === r.dia) && ultimaOkIso && dataDoInstante(ultimaOkIso) === r.dia) d.sucesso = ultimaOkIso;
+  if (r.cheia) {
+    d.tentativas = (Number(d.tentativas) || 0) + 1;
+    if (!d.primeira) d.primeira = r.em;
+    d.ultima = r.em;
+  }
+  if (r.sucesso) { if (!d.sucesso) d.sucesso = r.em; } else if (r.erro) d.erro = r.erro;
+  return d;
+}
+
+/**
+ * Houve pelo menos um dia inteiro sem consulta bem-sucedida entre a primeira falha (semContatoIso) e
+ * hoje? Os dias depois do da primeira falha não tiveram sucesso; o dia da primeira falha, só se a
+ * última consulta bem-sucedida for de antes dele. Pura.
+ */
+export function houveDiaSemContato(ultimaOkIso, semContatoIso, hojeIso) {
+  const diaFalha = dataDoInstante(semContatoIso);
+  if (!diaFalha || diaFalha >= hojeIso) return false;
+  if (somarDias(diaFalha, 1) < hojeIso) return true;
+  const diaOk = ultimaOkIso ? dataDoInstante(ultimaOkIso) : "";
+  return !diaOk || diaOk < diaFalha;
+}
+
+/**
+ * Aviso do dia sem contato com o DJEN. Sai uma vez por dia, depois de AVISO_FALHA_DIA_MIN e fora do
+ * silêncio noturno, quando o dia teve pelo menos MIN_TENTATIVAS_AVISO_DIA rodadas e nenhuma
+ * consulta bem-sucedida. Antes do horário, marca o alarme avulso para ele (o alarme de 30 min também
+ * chega lá, porque a rodada que falhou se repete). → true quando avisou.
+ */
+export async function avisarFalhaDoDia(config) {
+  const cfg = config || await lerConfig();
+  if (!pronto(cfg) || cfg.pausado === true) return false;
+  const agoraData = agora();
+  const dia = hoje();
+  const d = (await ler("estado")).djenDia;
+  if (!d || d.dia !== dia || d.sucesso || d.avisoEm) return false;
+  if (minutosDoDia(agoraData) < AVISO_FALHA_DIA_MIN) {
+    try { await chrome.alarms.create(NOMES_ALARMES.avisoDia, { when: instanteAvisoDoDia(dia) }); } catch (e) { /* a rodada de 30 min confere de novo */ }
+    return false;
+  }
+  if ((Number(d.tentativas) || 0) < MIN_TENTATIVAS_AVISO_DIA) return false;
+  if (emSilencio(agoraData)) return false;
+  let marcou = false;
+  await atualizar("estado", (e) => {
+    const x = e.djenDia;
+    if (x && x.dia === dia && !x.sucesso && !x.avisoEm) { x.avisoEm = agoraIso(); marcou = true; }
+    return e;
+  });
+  if (!marcou) return false;
+  const info = { tentativas: Number(d.tentativas) || 0, primeira: d.primeira, ultima: d.ultima, erro: d.erro };
+  const r = await notificar.falhaDoDia(info, cfg);
+  await registrar("djen", "aviso", r.ok
+    ? "Dia sem consulta bem-sucedida ao DJEN (" + info.tentativas + " tentativas): aviso enviado."
+    : "Não foi possível avisar o dia sem consulta ao DJEN: " + r.erro, agora());
   return true;
 }
 
 /**
  * O DJEN respondeu, mas o aviso não saiu (Telegram recusou, notificação bloqueada, nenhum canal
- * ligado). Alerta separado do de falha do DJEN, com o mesmo limite de uma vez a cada 6 h.
+ * ligado). Aviso separado do de falha do DJEN, porque pede uma ação do advogado: no máximo um por
+ * dia, fora do silêncio noturno. Na madrugada não marca o dia: a rodada seguinte, que se repete
+ * enquanto houver pendentes, avisa depois das SILENCIO_FIM_H.
  */
 export async function alertarFalhaEnvio(explicacao, pendentes, config) {
-  const estado = await ler("estado");
-  if (agora().getTime() - instanteMs(estado.ultimoAlertaFalha) < ALERTA_INTERVALO_MS) return false;
-  await mesclarEstado({ ultimoAlertaFalha: agoraIso() });
+  if (emSilencio(agora())) return false;
+  const dia = hoje();
+  let marcou = false;
+  await atualizar("estado", (e) => {
+    if (e.avisoEnvioDia !== dia) { e.avisoEnvioDia = dia; marcou = true; }
+    return e;
+  });
+  if (!marcou) return false;
   const r = await notificar.falhaEnvio(explicacao, pendentes, config);
   if (!r.ok) await registrar("djen", "aviso", "Não foi possível avisar a falha de envio: " + r.erro, agora());
   return true;
@@ -419,6 +519,13 @@ function resumoPendente(pub) {
     tipo: pub.tipo || "",
     linkCertidao: pub.linkCertidao || ""
   };
+}
+
+/** Junta o período retomado novo ao que o resumo ainda não mostrou (o mais largo vale). */
+function juntarRetomada(anterior, nova) {
+  const em = agoraIso();
+  if (!anterior || !anterior.de) return { de: nova.de, ate: nova.ate, em };
+  return { de: anterior.de < nova.de ? anterior.de : nova.de, ate: anterior.ate > nova.ate ? anterior.ate : nova.ate, em };
 }
 
 /** Junta a lacuna nova à que o advogado ainda não dispensou (o período mais largo vale). */
@@ -705,6 +812,22 @@ async function consultarDjen(config, oabsAtivas, processosAtivos, estadoAntes, o
     mudancas.djenProcessosFaltam = [];
     mudancas.djenProcessosIni = null;
   }
+  // Dia das consultas (aviso do fim do dia) e retomada depois de dia(s) sem contato. A janela de busca
+  // começa na última consulta bem-sucedida (janelaDeBusca), então o período sem contato é
+  // recuperado, pela OAB e pelo número dos processos, na primeira rodada em que o DJEN responde.
+  mudancas.djenDia = registrarRodadaDoDia(estadoAntes.djenDia, {
+    em, dia: dataHoje, cheia: !continuacao, sucesso: consultaOk && lote.faltam.length === 0, erro: resumoDjen.erro
+  }, estadoAntes.ultimaDjenOk);
+  if (!consultaOk) {
+    if (!estadoAntes.djenSemContatoDesde) mudancas.djenSemContatoDesde = em;
+  } else if (!continuacao && estadoAntes.djenSemContatoDesde) {
+    if (houveDiaSemContato(estadoAntes.ultimaDjenOk, estadoAntes.djenSemContatoDesde, dataHoje)) {
+      const de = janela.lacuna ? janela.ini
+        : (estadoAntes.ultimaDjenOk ? dataDoInstante(estadoAntes.ultimaDjenOk) : dataDoInstante(estadoAntes.djenSemContatoDesde));
+      mudancas.djenRetomada = juntarRetomada(estadoAntes.djenRetomada, { de, ate: dataHoje });
+    }
+    mudancas.djenSemContatoDesde = null;
+  }
   if (consultaOk && janela.lacuna) {
     mudancas.ultimaLacuna = juntarLacuna(estadoAntes.ultimaLacuna, janela.lacuna);
     try { await notificar.lacuna(janela.lacuna.de, janela.lacuna.ate, config); } catch (e) { /* fica no painel e no resumo */ }
@@ -725,8 +848,9 @@ async function consultarDjen(config, oabsAtivas, processosAtivos, estadoAntes, o
     + (lote.faltam.length ? ", " + lote.faltam.length + " processo(s) para o lote seguinte" : "")
     + (pendentes > 0 ? ", " + pendentes + " ficam para a próxima rodada" : "")
     + (ok ? "" : ". Problemas: " + problemas), agora());
-  if (!consultaOk) await alertarFalhaDjen(resumoDjen.erro, config);
-  else if (falhaEnvio) await alertarFalhaEnvio(falhaEnvio, pendentes, config);
+  // Falha do DJEN não gera aviso na hora: só o do fim do dia, se o dia inteiro passar sem sucesso.
+  if (!consultaOk) await avisarFalhaDoDia(config);
+  if (falhaEnvio) await alertarFalhaEnvio(falhaEnvio, pendentes, config);
   return { ok, novas: enviadas, pendentes, erro: problemas, falhaEnvio, lacuna: janela.lacuna,
     processos: { consultados: lote.consultados, semeados: lote.semeados, faltam: lote.faltam.length }, continuacao };
 }
@@ -1112,10 +1236,13 @@ function linhaCurtaResumo(resumo) {
   const d = resumo.djen;
   const partes = [n === 0 ? "Nenhuma publicação nova hoje." : n + (n === 1 ? " publicação nova hoje" : " publicações novas hoje") +
     mensagensDoRobo.origemDasNovas(resumo, false) + "."];
+  const okHoje = !!resumo.ultimaDjenOk && dataDoInstante(resumo.ultimaDjenOk) === hoje();
   if (!d || !d.em) partes.push("O DJEN ainda não foi consultado.");
-  else if (d.ok === false) partes.push("A última consulta ao DJEN falhou. Confira direto no DJEN.");
+  else if (d.ok === false && !okHoje) partes.push("Sem resposta do DJEN nas tentativas de hoje até agora; o robô continua tentando e busca o período quando ele voltar.");
   else if (d.falhaEnvio) partes.push("O DJEN foi consultado às " + horaBr(d.em) + ", mas há publicações que não chegaram ao Telegram. Abra o painel do robô.");
-  else partes.push("Última consulta ao DJEN às " + horaBr(d.em) + ".");
+  else partes.push("Última consulta ao DJEN às " + horaBr(d.ok === false ? resumo.ultimaDjenOk : d.em) + ".");
+  const ret = resumo.djenRetomada;
+  if (ret && ret.de) partes.push("Consulta ao DJEN retomada; período de " + dataBrCurta(ret.de).slice(0, 5) + " a " + dataBrCurta(ret.ate).slice(0, 5) + " conferido.");
   const l = resumo.ultimaLacuna;
   if (l && l.de) partes.push("Período sem consulta, a conferir no DJEN: " + dataBrCurta(l.de) + " a " + dataBrCurta(l.ate) + ".");
   return partes.join(" ");
@@ -1155,7 +1282,8 @@ export async function rotinaResumo(opcoes) {
     if (op.forcar !== true && estado.resumoEnviadoEm === dia) return { ok: true, pulou: true, motivo: "resumo de hoje já enviado" };
     const resumo = await montarEstadoResumo();
     const env = await notificar.resumo(resumo, linhaCurtaResumo(resumo), config);
-    if (env.ok) await mesclarEstado({ resumoEnviadoEm: dia });
+    // A retomada sai uma vez: depois do resumo que a mostrou, some.
+    if (env.ok) await mesclarEstado(resumo.djenRetomada ? { resumoEnviadoEm: dia, djenRetomada: null } : { resumoEnviadoEm: dia });
     await registrar("resumo", env.ok ? "ok" : "falha", env.ok ? "Resumo diário enviado." : "Resumo não enviado: " + env.erro, agora());
     return { ok: env.ok, erro: env.erro };
   });

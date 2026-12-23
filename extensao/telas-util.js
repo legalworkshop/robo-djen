@@ -295,9 +295,26 @@ export function situacaoDjen(estado, agoraData) {
   }
   const quando = descreverQuando(dj.em, agoraData);
   if (dj.ok === false) {
+    // Situação real (última tentativa e último sucesso), sem tom de pane: falha passageira é rotina,
+    // e o robô busca o período quando o DJEN voltar. "Atenção" só depois de 24 h sem contato.
+    const ok = estado.ultimaDjenOk;
+    if (ok && dataSp(ok) === dataSp(agoraData)) {
+      return {
+        nivel: 'info',
+        texto: `Última consulta bem-sucedida ao DJEN ${descreverQuando(ok, agoraData)}. A última tentativa, ${quando}, ficou sem resposta; o robô tenta de novo a cada meia hora.`
+      };
+    }
+    const desdeIso = estado.djenSemContatoDesde || dj.em;
+    const desde = Date.parse(desdeIso);
+    const longo = !Number.isNaN(desde) && new Date(agoraData).getTime() - desde > 24 * 60 * 60 * 1000;
+    const ultimaOk = ok ? `Última consulta bem-sucedida ${descreverQuando(ok, agoraData)}.` : 'Ainda não houve consulta bem-sucedida.';
+    const bloqueio = /\b403\b/.test(String(dj.erro || ''))
+      ? ' O DJEN recusou a conexão (resposta 403): ele só aceita conexão vinda do Brasil. Se você usa VPN ou rede corporativa com saída no exterior, desligue ou troque de rede; sem VPN, o bloqueio costuma passar sozinho.'
+      : '';
     return {
-      nivel: 'erro',
-      texto: `A consulta ao DJEN falhou ${quando}. O robô tenta de novo sozinho; enquanto isso, confira direto no DJEN.`
+      nivel: longo ? 'erro' : 'info',
+      texto: `Sem resposta do DJEN desde ${descreverQuando(desdeIso, agoraData).replace(/^em /, '')}; última tentativa ${quando}. ${ultimaOk} ` +
+        `O robô continua tentando a cada meia hora e busca o período quando o DJEN voltar.${bloqueio}`
     };
   }
   if (dj.falhaEnvio) {

@@ -90,36 +90,31 @@ test("segunda execução não repete as publicações já avisadas", async () =>
   assert.equal(consultasDjen(f).length, antes);
 });
 
-test("falha do DJEN: um único alerta a cada 6 h, nova tentativa a cada 30 min", async () => {
+test("falha do DJEN: sem aviso na hora, nova tentativa a cada 30 min (1.1.1)", async () => {
   await preparar();
   const f = instalarFetchFalso(regrasBase({ status: 403, texto: "Forbidden" }));
   const r1 = await rotinas.rotinaDjen();
   assert.equal(r1.ok, false);
   assert.match(r1.erro, /recusou/);
-  const alertas = () => enviosTelegram(f).filter((c) => /Não consegui consultar o DJEN/.test(c.json.text)).length;
-  const avisosNav = () => chromeFalso.notificacoes.filter((n) => n.id === "falha-djen").length;
-  assert.equal(alertas(), 1);
-  assert.equal(avisosNav(), 1);
-  assert.equal((await armazem.ler("estado")).djen.ok, false);
-  assert.equal((await armazem.ler("estado")).ultimaDjenOk, undefined);
+  assert.equal(enviosTelegram(f).length, 0, "nenhuma mensagem de falha");
+  assert.equal(chromeFalso.notificacoes.filter((n) => n.id === "falha-djen").length, 0);
+  const e = await armazem.ler("estado");
+  assert.equal(e.djen.ok, false);
+  assert.equal(e.ultimaDjenOk, undefined);
+  assert.equal(e.djenSemContatoDesde, iso(AGORA));
+  assert.deepEqual(e.djenDia, { dia: "2026-12-17", tentativas: 1, primeira: iso(AGORA), ultima: iso(AGORA), sucesso: "", erro: e.djen.erro, avisoEm: "" });
+  // O aviso do fim do dia fica marcado para as 20h30.
+  assert.equal(chromeFalso.alarmes.get("djen-aviso-dia").when, Date.parse("2026-12-17T20:30:00-03:00"));
 
-  // 30 min depois, de novo falhando: tenta, mas não alerta.
+  // 30 min depois, de novo falhando: tenta, e continua sem mensagem.
   fixarAgora("2026-12-17T10:30:00-03:00");
   const r2 = await rotinas.rotinaDjen();
   assert.equal(r2.ok, false);
   assert.equal(consultasDjen(f).length, 2);
-  assert.equal(alertas(), 1);
-
-  // 5 h 59 min depois do primeiro alerta: ainda não.
-  fixarAgora("2026-12-17T15:59:00-03:00");
-  await rotinas.rotinaDjen();
-  assert.equal(alertas(), 1);
-
-  // Passadas 6 h: novo alerta.
   fixarAgora("2026-12-17T16:01:00-03:00");
   await rotinas.rotinaDjen();
-  assert.equal(alertas(), 2);
-  assert.equal(avisosNav(), 2);
+  assert.equal(enviosTelegram(f).length, 0);
+  assert.equal((await armazem.ler("estado")).djenDia.tentativas, 3);
   assert.ok(!JSON.stringify(await armazem.ler("registro")).includes(TOKEN));
 });
 
@@ -393,7 +388,10 @@ test("resumo traz as publicações de hoje e registra a falha do DJEN", async ()
   fixarAgora("2026-12-18T08:10:00-03:00");
   await rotinas.rotinaResumo();
   const ultimos = enviosTelegram(f).map((c) => c.json.text);
-  assert.match(ultimos[ultimos.length - 1], /FALHOU/);
+  const t = ultimos[ultimos.length - 1];
+  assert.match(t, /DJEN: sem resposta nas tentativas de hoje até agora \(última tentativa às 07h00\); o robô continua tentando e busca o período quando o DJEN voltar\./);
+  assert.match(t, /Última consulta bem-sucedida em 17\/12\/2026 às 07h10\./);
+  assert.doesNotMatch(t, /FALHOU|falhou/);
 });
 
 test("resumo sem Telegram sai como notificação curta do navegador", async () => {

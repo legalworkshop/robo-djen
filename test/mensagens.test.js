@@ -98,8 +98,11 @@ test("msgResumoDiario: dia sem publicação, singular, plural e falha", () => {
     contem(porOrigem, "3 publicações novas avisadas (2 pela OAB, 1 em processos acompanhados).");
     // Sem processo acompanhado, a origem não aparece.
     contem(m.msgResumoDiario({ djen: Object.assign({ novas: 0 }, base), publicacoesHoje: 2, publicacoesHojeOab: 2, publicacoesHojeProcesso: 0, processosAcompanhados: 0 }), "2 publicações novas avisadas.");
+    // 1.1.1: sem consulta bem-sucedida hoje, o resumo diz que o robô continua tentando, sem alarme.
     const falha = m.msgResumoDiario({ djen: { em: base.em, ok: false, erro: "HTTP 503" } });
-    contem(falha, "a consulta FALHOU às 07h12");
+    contem(falha, "DJEN: sem resposta nas tentativas de hoje até agora (última tentativa às 07h12); o robô continua tentando e busca o período quando o DJEN voltar.");
+    naoContem(falha, "FALHOU");
+    naoContem(falha, "falhou");
     naoContem(falha, "nenhuma publicação nova");
     const velha = m.msgResumoDiario({ djen: { em: "2026-12-14T10:12:00.000Z", ok: true, novas: 0 } });
     contem(velha, "em 14/12/2026");
@@ -112,11 +115,50 @@ test("msgResumoDiario: dia sem publicação, singular, plural e falha", () => {
   }
 });
 
-test("msgFalhaDjen escapa o erro e manda conferir direto", () => {
-  const t = m.msgFalhaDjen("HTTP 429 <rate> & limite");
-  contem(t, "HTTP 429 &lt;rate&gt; &amp; limite");
-  contem(t, "não presuma que não há publicações");
-  assert.equal(typeof m.msgFalhaDjen(""), "string");
+test("msgFalhaDjenDia: tentativas, hora, motivo resumido e o que fazer; erro desconhecido escapado", () => {
+  const t = m.msgFalhaDjenDia({ tentativas: 14, primeira: "2026-12-19T10:03:00.000Z", ultima: "2026-12-19T23:33:00.000Z", erro: "OAB 1/SP: O DJEN está instável ou fora do ar neste momento (resposta 503)." });
+  contem(t, "<b>O robô não conseguiu falar com o DJEN hoje</b>");
+  contem(t, "Foram 14 tentativas desde as 07h03, a última às 20h33, sem sucesso em nenhuma.");
+  contem(t, "Motivo: o DJEN ficou instável ou fora do ar.");
+  contem(t, "confira as publicações de hoje direto no DJEN: https://comunica.pje.jus.br/");
+  contem(t, "serão buscadas assim que o DJEN voltar a responder");
+  naoContem(t, "VPN");
+  const outro = m.msgFalhaDjenDia({ tentativas: 1, primeira: "2026-12-19T10:03:00.000Z", erro: "algo <estranho> & novo" });
+  contem(outro, "Foi 1 tentativa desde as 07h03, sem sucesso.");
+  contem(outro, "Motivo: algo &lt;estranho&gt; &amp; novo");
+  assert.equal(typeof m.msgFalhaDjenDia({}), "string");
+});
+
+test("403: a mensagem explica a conexão do Brasil, a VPN e que costuma passar sozinho", () => {
+  const erro = "OAB 987654/SP: O DJEN recusou a consulta (resposta 403).";
+  assert.equal(m.tipoFalhaDjen(erro), "bloqueio");
+  const t = m.msgFalhaDjenDia({ tentativas: 22, primeira: "2026-12-19T13:03:00.000Z", ultima: "2026-12-19T23:33:00.000Z", erro });
+  contem(t, "Motivo: o DJEN recusou a conexão deste computador (resposta 403).");
+  contem(t, "O DJEN só aceita conexão vinda do Brasil e às vezes bloqueia um endereço de internet por um tempo.");
+  contem(t, "Se você usa VPN ou rede corporativa com saída no exterior, desligar a VPN ou trocar de rede resolve.");
+  contem(t, "Se não usa, o bloqueio costuma passar sozinho.");
+  const n = m.notificacaoFalhaDjenDia({ tentativas: 22, primeira: "2026-12-19T13:03:00.000Z", erro });
+  assert.equal(n.titulo, "Robô DJEN: sem contato com o DJEN hoje");
+  contem(n.corpo, "22 tentativas desde as 10h03, sem sucesso.");
+  contem(n.corpo, "VPN");
+  assert.ok(n.corpo.length <= 300);
+  // Os outros motivos.
+  assert.equal(m.tipoFalhaDjen("O DJEN limitou o número de consultas (muitas em pouco tempo)."), "limitando");
+  assert.equal(m.motivoFalhaDjen(m.erroDjenLimitando(3)), "o DJEN está limitando o número de consultas, e 3 processos acompanhados ficaram sem conferência.");
+  assert.equal(m.motivoFalhaDjen(m.erroDjenLimitando(1)), "o DJEN está limitando o número de consultas, e 1 processo acompanhado ficou sem conferência.");
+  assert.equal(m.tipoFalhaDjen("O DJEN não respondeu a tempo (fora do ar ou muito lento)."), "instavel");
+  // /situacao com 403: última tentativa, último sucesso e a explicação.
+  fixarAgora("2026-12-21T11:00:00.000Z");
+  try {
+    const st = m.msgStatus({ djen: { em: "2026-12-21T10:33:00.000Z", ok: false, erro }, ultimaDjenOk: "2026-12-19T10:03:00.000Z" });
+    contem(st, "DJEN: sem resposta na última tentativa, às 07h33. Motivo: o DJEN recusou a conexão deste computador (resposta 403).");
+    contem(st, "Última consulta bem-sucedida em 19/12/2026 às 07h03.");
+    contem(st, "O robô tenta de novo a cada meia hora");
+    contem(st, "só aceita conexão vinda do Brasil");
+    naoContem(st, "FALHOU");
+  } finally {
+    soltarAgora();
+  }
 });
 
 test("msgBoasVindas, msgAjuda e msgStatus", () => {
@@ -187,11 +229,11 @@ test("notificação do navegador: título curto e corpo com o processo", () => {
   assert.equal(o.titulo, "Nova publicação: TJSP");
   contem(o.corpo, "Edital");
   assert.ok(m.notificacaoPublicacao({}).titulo.length > 0);
-  const f = m.notificacaoFalha("HTTP 503");
-  contem(f.titulo, "falha");
-  contem(f.corpo, "HTTP 503");
-  contem(f.corpo, "confira direto no DJEN");
-  semTravessao(f.corpo, "notificacaoFalha");
+  const f = m.notificacaoFalhaDjenDia({ tentativas: 3, primeira: "2026-12-17T10:03:00.000Z", erro: "HTTP 503" });
+  contem(f.titulo, "sem contato com o DJEN hoje");
+  contem(f.corpo, "3 tentativas desde as 07h03");
+  contem(f.corpo, "direto no DJEN");
+  semTravessao(f.corpo, "notificacaoFalhaDjenDia");
 });
 
 test("nenhuma mensagem promete evitar perda de prazo nem usa travessão ou emoji", () => {
@@ -199,7 +241,9 @@ test("nenhuma mensagem promete evitar perda de prazo nem usa travessão ou emoji
   try {
     const todas = [
       m.msgPublicacao(pub()), m.msgBoasVindas(), m.msgAjuda(), m.msgStatus({}), m.msgResumoDiario({}),
-      m.msgFalhaDjen("x"),
+      m.msgFalhaDjenDia({ tentativas: 3, primeira: "2026-12-16T10:00:00.000Z", erro: "resposta 403" }),
+      m.msgResumoDiario({ djen: { em: "2026-12-16T10:00:00.000Z", ok: false, erro: "resposta 403" }, ultimaDjenOk: "2026-12-14T10:00:00.000Z", djenRetomada: { de: "2026-12-10", ate: "2026-12-12" } }),
+      m.msgStatus({ djen: { em: "2026-12-16T10:00:00.000Z", ok: false, erro: "resposta 403" } }),
       m.msgCmdPausado(), m.msgCmdRetomado({ desde: "2026-12-10" }), m.msgCmdCnjInvalido(),
       m.msgEstranho(), m.msgNaoConectado(), m.msgCmdProcessoNaoLocalizado({ cnj: "x" }),
       m.msgCmdProcessoAdicionado({ cnj: "x", ativos: 1, max: 50 }), m.msgCmdAgoraResumo({ ok: false, dias: 7, erro: "e" }),

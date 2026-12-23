@@ -396,14 +396,14 @@ test("menu fixo: /historico depois de processos, e a versão nova regrava a list
   const nomes = m.COMANDOS_MENU.map((x) => x.command);
   assert.equal(nomes.indexOf("historico"), nomes.indexOf("processos") + 1);
   assert.ok(nomes.every((x) => /^[a-z0-9_]{1,32}$/.test(x)));
-  assert.equal(m.VERSAO, "1.1.0");
+  assert.equal(m.VERSAO, "1.1.1");
   configurar({ comandosVersao: "0.2.1:meu_bot" });
   rotinas.ajustes.escutaMaxMs = 0;
   const t = ligar([[], []], { base: [] });
   await rotinas.rotinaComandos();
   assert.equal(t.comandos.length, 1);
   assert.ok(t.comandos[0].some((x) => x.command === "historico"));
-  assert.equal(chrome.dados.config.comandosVersao, "1.1.0:meu_bot");
+  assert.equal(chrome.dados.config.comandosVersao, "1.1.1:meu_bot");
 });
 
 test("textos do histórico: sem travessão, sem emoji; os do DataJud sem intimação nem prazo", () => {

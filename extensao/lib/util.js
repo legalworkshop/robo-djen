@@ -79,6 +79,14 @@ export function horaLocal(instante) {
   return d ? Number(partesSp(d).hour) : null;
 }
 
+/** Minutos desde a meia-noite (0 a 1439) de um instante no fuso de São Paulo; null se inválido. */
+export function minutosDoDia(instante) {
+  const d = paraData(instante);
+  if (!d) return null;
+  const p = partesSp(d);
+  return Number(p.hour) * 60 + Number(p.minute);
+}
+
 /** Data de um instante no fuso de São Paulo ("AAAA-MM-DD"); vazio se inválido. */
 export function dataDoInstante(instante) {
   const d = paraData(instante);

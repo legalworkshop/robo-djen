@@ -24,6 +24,12 @@ ferramenta.
 - Manda um resumo diário no horário que você escolher, com as publicações novas separadas entre a
   sua OAB e os processos acompanhados, inclusive quando não há nada: se o resumo não chegou, o
   robô não rodou.
+- Quando o DJEN não responde, continua tentando a cada meia hora, sem mandar mensagem a cada
+  tentativa. Se o dia inteiro passar sem nenhuma consulta bem-sucedida, avisa uma vez, por volta
+  das 20h30, com o número de tentativas, o motivo e o que fazer. Entre 21h e 7h não manda aviso de
+  falha. Quando o DJEN volta, o robô busca o período que ficou sem consulta, pela OAB e pelo número
+  dos processos acompanhados (até 30 dias), e o resumo seguinte informa o período conferido. O
+  DataJud nunca gera aviso de falha.
 - Mostra, para consulta, a classe, o órgão e a linha do tempo de cada processo acompanhado no
   DataJud. O DataJud não gera aviso.
 - Reúne tudo na página **Histórico** da extensão, em duas abas: **Publicações**, com filtro entre
@@ -123,6 +129,11 @@ configuração.
 **Por que extensão, e não um site ou um aplicativo?** A API do DJEN só responde a quem acessa do
 Brasil. Rodando no seu navegador, a consulta sai da sua conexão, sem servidor intermediário e
 sem custo para ninguém.
+
+**O robô diz que o DJEN recusou a conexão (resposta 403).** O DJEN só aceita conexão vinda do
+Brasil e às vezes bloqueia um endereço de internet por um tempo. Se você usa VPN ou rede
+corporativa com saída no exterior, desligue a VPN ou troque de rede. Se não usa, o bloqueio
+costuma passar sozinho, e as publicações do período são buscadas assim que o DJEN volta.
 
 **Quanto custa?** Nada. O código é aberto, sob a licença MIT, sem garantia.
 

@@ -264,9 +264,20 @@ test('situacaoDjen: sucesso, nenhuma, falha e sem consulta', () => {
   assert.equal(ok.nivel, 'ok');
   assert.match(T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: true, novas: 0 } }, agora).texto, /nenhuma publicação nova/);
   assert.match(T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: true, novas: 4 } }, agora).texto, /4 publicações novas/);
-  const falha = T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: false, erro: 'x' } }, agora);
-  assert.equal(falha.nivel, 'erro');
-  assert.match(falha.texto, /falhou hoje às 13h02.*confira direto no DJEN/);
+  // 1.1.1: situação real, sem tom de pane; "Atenção" (nivel erro) só depois de 24 h sem contato.
+  const falha = T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: false, erro: 'x' }, djenSemContatoDesde: '2026-12-17T13:03:00Z' }, agora);
+  assert.equal(falha.nivel, 'info');
+  assert.equal(falha.texto, 'Sem resposta do DJEN desde hoje às 10h03; última tentativa hoje às 13h02. Ainda não houve consulta bem-sucedida. ' +
+    'O robô continua tentando a cada meia hora e busca o período quando o DJEN voltar.');
+  assert.ok(!/falhou|FALHOU/.test(falha.texto));
+  const comSucesso = T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: false, erro: 'x' }, ultimaDjenOk: '2026-12-17T10:05:00Z' }, agora);
+  assert.equal(comSucesso.nivel, 'info');
+  assert.equal(comSucesso.texto, 'Última consulta bem-sucedida ao DJEN hoje às 07h05. A última tentativa, hoje às 13h02, ficou sem resposta; o robô tenta de novo a cada meia hora.');
+  const dias = T.situacaoDjen({ djen: { em: '2026-12-17T16:02:00Z', ok: false, erro: 'OAB 1/SP: O DJEN recusou a consulta (resposta 403).' },
+    ultimaDjenOk: '2026-12-14T10:05:00Z', djenSemContatoDesde: '2026-12-14T13:03:00Z' }, agora);
+  assert.equal(dias.nivel, 'erro');
+  assert.match(dias.texto, /^Sem resposta do DJEN desde 14\/12 às 10h03; última tentativa hoje às 13h02\. Última consulta bem-sucedida em 14\/12 às 07h05\./);
+  assert.match(dias.texto, /só aceita conexão vinda do Brasil.*VPN/);
   assert.equal(T.situacaoDjen({}, agora).nivel, 'info');
 });
 

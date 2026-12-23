@@ -239,8 +239,10 @@ test("lote que ficou para a rodada seguinte sem OAB nem processo ativo: limpa e 
 // Limite persistente do DJEN nas consultas por número
 // ---------------------------------------------------------------------------
 
-test("limite persistente: depois de 5 rodadas do lote sem progresso, vira falha do DJEN com alerta e o lote para de repetir a cada minuto", async () => {
+test("limite persistente: depois de 5 rodadas do lote sem progresso vira falha do DJEN, sem aviso na hora; o dia inteiro assim dá um aviso só, no fim do dia (1.1.1)", async () => {
   await preparar([processo(P1), processo(P2)]);
+  // Última consulta boa na véspera: o dia de hoje começa sem sucesso.
+  await armazem.gravar("estado", { ultimaDjenOk: "2026-12-16T22:05:00.000Z" });
   let limitando = true;
   const f = instalarFetchFalso([
     { url: "comunicaapi.pje.jus.br/api/v1/comunicacao?", resposta: (url) => {
@@ -250,13 +252,13 @@ test("limite persistente: depois de 5 rodadas do lote sem progresso, vira falha 
     } },
     ...REGRAS_TELEGRAM
   ]);
-  const falhas = () => f.chamadas.filter((c) => /sendMessage/.test(c.url) && /Não consegui consultar o DJEN/.test(c.json.text));
-  // Rodada cheia: a OAB responde, os processos não; o lote fica para depois, sem alerta ainda.
+  const avisos = () => f.chamadas.filter((c) => /sendMessage/.test(c.url) && /não conseguiu falar com o DJEN hoje/.test(c.json.text));
+  // Rodada cheia: a OAB responde, os processos não; o lote fica para depois, sem aviso.
   let r = await rotinas.rotinaDjen();
   assert.equal(r.ok, true, r.erro);
   assert.equal(r.processos.faltam, 2);
   assert.equal((await armazem.ler("estado")).djenLoteSemProgresso, 1);
-  // Continuações 2 a 4: ainda sem alerta, cada uma reagenda o lote em 1 minuto.
+  // Continuações 2 a 4: ainda sem aviso, cada uma reagenda o lote em 1 minuto.
   for (let i = 2; i <= 4; i++) {
     chromeFalso.alarmes.delete("djen-lote");
     fixarAgora("2026-12-17T13:0" + (5 + i) + ":00-03:00");
@@ -265,33 +267,48 @@ test("limite persistente: depois de 5 rodadas do lote sem progresso, vira falha 
     assert.equal(r.ok, true, r.erro);
     assert.ok(chromeFalso.alarmes.has("djen-lote"));
   }
-  assert.equal(falhas().length, 0);
-  // Quinta: falha do DJEN, alerta pelo caminho de sempre e sem o alarme de 1 minuto.
+  // Quinta: falha do DJEN, sem aviso imediato e sem o alarme de 1 minuto.
   chromeFalso.alarmes.delete("djen-lote");
   fixarAgora("2026-12-17T13:10:00-03:00");
   r = await rotinas.despachar("djen-lote");
   assert.equal(r.ok, false);
   assert.match(r.erro, /O DJEN está limitando as consultas pelo número do processo, e 2 processos acompanhados ficaram sem conferência nas últimas rodadas\. O robô continua tentando\./);
-  assert.equal(falhas().length, 1);
-  assert.match(falhas()[0].json.text, /O DJEN está limitando as consultas/);
+  assert.equal(avisos().length, 0, "sem aviso na hora");
+  assert.equal(f.chamadas.filter((c) => /sendMessage/.test(c.url)).length, 0, "nenhuma mensagem de falha");
   assert.ok(!chromeFalso.alarmes.has("djen-lote"), "volta ao alarme de 30 min");
+  assert.ok(chromeFalso.alarmes.has("djen-aviso-dia"), "o aviso do fim do dia fica marcado");
   let e = await armazem.ler("estado");
   assert.equal(e.djen.ok, false);
+  assert.equal(e.djenDia.sucesso, "", "a rodada com processos para depois não conta como dia bem-sucedido");
   assert.equal(rotinas.deveConsultarDjen(e).rodar, true);
-  // Sexta, ainda limitando: o alerta respeita o intervalo de 6 h.
-  fixarAgora("2026-12-17T13:40:00-03:00");
-  r = await rotinas.rotinaDjen();
-  assert.equal(r.ok, false);
-  assert.equal(falhas().length, 1);
-  // O DJEN volta: a rodada consulta os processos e zera a contagem.
+  // A tarde inteira limitando: nenhum aviso até 20h30.
+  for (const hora of ["13:40", "16:00", "19:00", "20:00"]) {
+    fixarAgora("2026-12-17T" + hora + ":00-03:00");
+    r = await rotinas.rotinaDjen();
+    assert.equal(r.ok, false);
+  }
+  assert.equal(avisos().length, 0);
+  // 20h30, ainda limitando: um aviso, com o motivo resumido.
+  fixarAgora("2026-12-17T20:30:00-03:00");
+  await rotinas.rotinaDjen();
+  assert.equal(avisos().length, 1);
+  assert.match(avisos()[0].json.text, /Foram 6 tentativas desde as 13h05, a última às 20h30, sem sucesso em nenhuma\./);
+  assert.match(avisos()[0].json.text, /Motivo: o DJEN está limitando o número de consultas, e 2 processos acompanhados ficaram sem conferência\./);
+  // O alarme das 20h30 e a rodada seguinte não repetem.
+  assert.equal((await rotinas.despachar("djen-aviso-dia")).avisou, false);
+  fixarAgora("2026-12-17T20:59:00-03:00");
+  await rotinas.rotinaDjen();
+  assert.equal(avisos().length, 1);
+  // O DJEN volta no dia seguinte: a rodada consulta os processos e zera a contagem.
   limitando = false;
-  fixarAgora("2026-12-17T14:10:00-03:00");
+  fixarAgora("2026-12-18T07:10:00-03:00");
   r = await rotinas.rotinaDjen();
   assert.equal(r.ok, true, r.erro);
   assert.equal(r.processos.consultados, 2);
   e = await armazem.ler("estado");
   assert.equal(e.djenLoteSemProgresso, 0);
   assert.deepEqual(e.djenProcessosFaltam, []);
+  assert.equal(avisos().length, 1);
 });
 
 // ---------------------------------------------------------------------------

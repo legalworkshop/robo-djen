@@ -30,7 +30,7 @@ import {
 
 export const REPO_URL = "https://github.com/legalworkshop/robo-djen";
 export const DJEN_URL = "https://comunica.pje.jus.br/";
-export const VERSAO = "1.1.0";
+export const VERSAO = "1.1.1";
 
 /** Rodapé curto (boas-vindas, ajuda e resumo). Publicação individual não leva rodapé. */
 function rodape() {
@@ -121,7 +121,11 @@ export function msgResumoDiario(estado) {
   const e = estado || {};
   const h = hoje();
   const linhas = ["<b>Resumo de " + dataBr(h) + "</b>", ""];
-  linhas.push(linhaDjen(e, h));
+  linhas.push(linhaDjen(e, h, "resumo"));
+  const ret = e.djenRetomada;
+  if (ret && ret.de && ret.ate) {
+    linhas.push("DJEN: consulta retomada; período de " + dataBr(ret.de).slice(0, 5) + " a " + dataBr(ret.ate).slice(0, 5) + " conferido.");
+  }
   if (e.ultimaLacuna && e.ultimaLacuna.de) {
     linhas.push("Período sem consulta, a conferir direto no DJEN: de " + dataBr(e.ultimaLacuna.de) + " a " +
       dataBr(e.ultimaLacuna.ate) + ".");
@@ -148,29 +152,65 @@ export function origemDasNovas(estado) {
   return " (" + porOab + " pela OAB, " + porProcesso + " em processos acompanhados)";
 }
 
-/** Linha do resumo sobre a consulta ao DJEN. */
-function linhaDjen(estado, h) {
+/** "às 07h12" no mesmo dia, "em 16/12/2026 às 07h12" em outro. */
+function quandoDjen(iso, h) {
+  const dia = dataDoInstante(iso);
+  return (dia && dia !== h) ? "em " + dataBr(dia) + " às " + horaBr(iso) : "às " + horaBr(iso);
+}
+
+/**
+ * Linha do resumo (modo "resumo") e do /situacao (modo "status") sobre a consulta ao DJEN. Falha
+ * passageira não vira alarme: com uma consulta bem-sucedida hoje (estado.ultimaDjenOk), a linha é a
+ * normal; sem nenhuma, diz que o robô continua tentando e busca o período quando o DJEN voltar.
+ */
+function linhaDjen(estado, h, modo) {
   const d = estado.djen;
   if (!d || !d.em) {
     return "DJEN: o robô ainda não fez nenhuma consulta. Confira direto no DJEN: " + DJEN_URL;
   }
-  const hora = horaBr(d.em);
-  const dia = dataDoInstante(d.em);
-  const quando = (dia && dia !== h) ? "em " + dataBr(dia) + " às " + hora : "às " + hora;
-  if (d.ok === false) {
-    return "DJEN: a consulta FALHOU " + quando + ". Confira direto no DJEN: " + DJEN_URL;
-  }
+  const okHoje = !!estado.ultimaDjenOk && dataDoInstante(estado.ultimaDjenOk) === h;
+  if (d.ok === false && !okHoje) return linhaDjenSemResposta(estado, h, modo);
   if (d.falhaEnvio) {
-    return "DJEN: consulta feita " + quando + ", mas há publicações que não puderam ser avisadas (" +
+    return "DJEN: consulta feita " + quandoDjen(d.em, h) + ", mas há publicações que não puderam ser avisadas (" +
       escaparHtml(resumirTexto(d.falhaEnvio, 200)) + "). Elas aparecem no painel do robô, no navegador.";
   }
+  // A última tentativa ficou sem resposta, mas houve consulta bem-sucedida hoje: vale a dela.
+  const em = d.ok === false ? estado.ultimaDjenOk : d.em;
+  const quando = quandoDjen(em, h);
+  const dia = dataDoInstante(em);
   const novas = typeof estado.publicacoesHoje === "number" ? estado.publicacoesHoje : Number(d.novas || 0);
   const aviso = dia && dia !== h ? " Hoje ainda não houve consulta, confira direto no DJEN." : "";
+  const depois = d.ok === false && modo === "status"
+    ? " A tentativa seguinte, às " + horaBr(d.em) + ", ficou sem resposta; o robô tenta de novo a cada meia hora." : "";
   if (novas === 0) {
-    return "DJEN: consulta feita " + quando + ", nenhuma publicação nova." + aviso;
+    return "DJEN: consulta feita " + quando + ", nenhuma publicação nova." + aviso + depois;
   }
   return "DJEN: consulta feita " + quando + ", " + novas +
-    (novas === 1 ? " publicação nova avisada" : " publicações novas avisadas") + origemDasNovas(estado) + "." + aviso;
+    (novas === 1 ? " publicação nova avisada" : " publicações novas avisadas") + origemDasNovas(estado) + "." + aviso + depois;
+}
+
+/** Linha do DJEN quando não houve consulta bem-sucedida hoje (resumo e /situacao). */
+function linhaDjenSemResposta(estado, h, modo) {
+  const d = estado.djen;
+  const ok = estado.ultimaDjenOk;
+  const partes = [];
+  if (modo === "status") {
+    partes.push("DJEN: sem resposta na última tentativa, " + quandoDjen(d.em, h) + ". Motivo: " +
+      escaparHtml(motivoFalhaDjen(d.erro)));
+    partes.push(ok ? "Última consulta bem-sucedida " + quandoDjen(ok, h) + "." : "Ainda não houve consulta bem-sucedida.");
+    partes.push("O robô tenta de novo a cada meia hora e busca o período quando o DJEN voltar.");
+    if (tipoFalhaDjen(d.erro) === "bloqueio") partes.push(EXPLICACAO_403);
+  } else {
+    partes.push(dataDoInstante(d.em) === h
+      ? "DJEN: sem resposta nas tentativas de hoje até agora (última tentativa às " + horaBr(d.em) +
+        "); o robô continua tentando e busca o período quando o DJEN voltar."
+      : "DJEN: sem resposta na última tentativa, " + quandoDjen(d.em, h) +
+        "; o robô continua tentando e busca o período quando o DJEN voltar.");
+    if (ok) partes.push("Última consulta bem-sucedida " + quandoDjen(ok, h) + ".");
+  }
+  const novas = typeof estado.publicacoesHoje === "number" ? estado.publicacoesHoje : 0;
+  if (novas > 0) partes.push("Hoje " + (novas === 1 ? "foi avisada 1 publicação." : "foram avisadas " + novas + " publicações."));
+  return partes.join(" ");
 }
 
 /**
@@ -212,7 +252,8 @@ function linhasSemResposta(estado) {
 
 /**
  * Motivo da falha quando o lote de processos acompanhados fica para depois rodada após rodada sem
- * consultar nenhum (rotinas.LOTES_SEM_PROGRESSO_FALHA): vai para msgFalhaDjen e para o painel.
+ * consultar nenhum (rotinas.LOTES_SEM_PROGRESSO_FALHA): vai para o registro, o painel e o motivo do
+ * aviso do fim do dia (msgFalhaDjenDia).
  */
 export function erroDjenLimitando(n) {
   const qtd = Number(n) || 0;
@@ -228,13 +269,59 @@ export function erroDjenLimitando(n) {
 export const ERRO_SEM_ESPACO = "O navegador ficou sem espaço para o robô guardar quais publicações já avisou. " +
   "Para não repetir aviso, o robô parou nesta rodada e tenta de novo na próxima.";
 
-/** Aviso de que a consulta ao DJEN falhou. */
-export function msgFalhaDjen(erro) {
-  const motivo = resumirTexto(erro, 300);
-  const linhas = ["<b>Não consegui consultar o DJEN</b>", ""];
-  if (motivo) linhas.push("Motivo informado: " + escaparHtml(motivo));
-  linhas.push("O robô tenta de novo na próxima rodada, mas, enquanto isso, não presuma que não há publicações. " +
-    "Confira direto no DJEN: " + DJEN_URL);
+/**
+ * Natureza da falha do DJEN, pelo texto de erro da rodada (rotinas junta os erros com " | "):
+ * "bloqueio" (resposta 403), "limitando" (limite de consultas, 429 ou lote sem progresso),
+ * "instavel" (5xx, tempo esgotado, sem resposta) ou "outro".
+ */
+export function tipoFalhaDjen(erro) {
+  const e = String(erro || "");
+  if (/\b403\b/.test(e)) return "bloqueio";
+  if (/limitando as consultas|limitou o número de consultas|\b429\b/i.test(e)) return "limitando";
+  if (/instável|fora do ar|não respondeu|não estava respondendo|interrompida|lento/i.test(e)) return "instavel";
+  return "outro";
+}
+
+/** O que fazer quando o DJEN responde 403 (texto simples, serve ao Telegram e às telas). */
+export const EXPLICACAO_403 = "O DJEN só aceita conexão vinda do Brasil e às vezes bloqueia um endereço de internet por um tempo. " +
+  "Se você usa VPN ou rede corporativa com saída no exterior, desligar a VPN ou trocar de rede resolve. " +
+  "Se não usa, o bloqueio costuma passar sozinho.";
+
+/** Motivo da falha do DJEN numa frase curta, em texto simples (quem envia ao Telegram escapa). */
+export function motivoFalhaDjen(erro) {
+  const e = String(erro || "");
+  switch (tipoFalhaDjen(e)) {
+    case "bloqueio": return "o DJEN recusou a conexão deste computador (resposta 403).";
+    case "limitando": {
+      const m = /e (\d+) processos? acompanhados? fic(?:aram|ou)/.exec(e);
+      return "o DJEN está limitando o número de consultas" +
+        (m ? (m[1] === "1" ? ", e 1 processo acompanhado ficou sem conferência." : ", e " + m[1] + " processos acompanhados ficaram sem conferência.") : ".");
+    }
+    case "instavel": return "o DJEN ficou instável ou fora do ar.";
+    default: {
+      const primeiro = resumirTexto(e.split(" | ")[0], 200);
+      return primeiro || "o DJEN não respondeu como esperado.";
+    }
+  }
+}
+
+/**
+ * Aviso do fim do dia em que nenhuma consulta ao DJEN deu certo (rotinas.avisarFalhaDoDia), uma vez
+ * por dia e fora do silêncio noturno. info: { tentativas, primeira (ISO), ultima (ISO), erro }.
+ */
+export function msgFalhaDjenDia(info) {
+  const i = info || {};
+  const n = Number(i.tentativas) || 0;
+  const linhas = ["<b>O robô não conseguiu falar com o DJEN hoje</b>", ""];
+  linhas.push((n === 1 ? "Foi 1 tentativa" : "Foram " + n + " tentativas") +
+    (i.primeira ? " desde as " + horaBr(i.primeira) : "") +
+    (i.ultima && i.ultima !== i.primeira ? ", a última às " + horaBr(i.ultima) : "") +
+    (n === 1 ? ", sem sucesso." : ", sem sucesso em nenhuma."));
+  linhas.push("Motivo: " + escaparHtml(motivoFalhaDjen(i.erro)));
+  if (tipoFalhaDjen(i.erro) === "bloqueio") linhas.push(EXPLICACAO_403);
+  linhas.push("");
+  linhas.push("O que fazer: as publicações deste período serão buscadas assim que o DJEN voltar a responder, e o " +
+    "robô continua tentando sozinho. Até lá, confira as publicações de hoje direto no DJEN: " + DJEN_URL);
   return linhas.join("\n");
 }
 
@@ -362,7 +449,7 @@ export function msgStatus(estado) {
   linhas.push(e.pausado ? "Avisos: PAUSADOS (para voltar, toque em Retomar avisos no menu ou envie /retomar)." : "Avisos: ativos.");
   if (e.oabs && e.oabs.length) linhas.push("OABs consultadas: " + escaparHtml(e.oabs.join(", ")));
   if (typeof e.processos === "number") linhas.push("Processos acompanhados: " + e.processos);
-  linhas.push(linhaDjen(e, h));
+  linhas.push(linhaDjen(e, h, "status"));
   linhas.push(linhaDatajud(e));
   for (const l of linhasSemResposta(e)) linhas.push(l);
   if (e.horaResumo !== undefined && e.horaResumo !== null) {
@@ -1161,15 +1248,17 @@ export function notificacaoLacuna(de, ate) {
 }
 
 /**
- * Título e corpo da notificação de falha na consulta ao DJEN.
+ * Notificação do navegador do aviso do fim do dia sem nenhuma consulta bem-sucedida ao DJEN.
  * @return {{titulo: string, corpo: string}}
  */
-export function notificacaoFalha(erro) {
-  const motivo = resumirTexto(erro, 120);
+export function notificacaoFalhaDjenDia(info) {
+  const i = info || {};
+  const n = Number(i.tentativas) || 0;
+  const vpn = tipoFalhaDjen(i.erro) === "bloqueio" ? "Se você usa VPN, desligue: o DJEN só aceita conexão do Brasil. " : "";
   return {
-    titulo: "Robô DJEN: falha na consulta ao DJEN",
-    corpo: (motivo ? motivo + ". " : "") +
-      "Não presuma que não há publicações; confira direto no DJEN."
+    titulo: "Robô DJEN: sem contato com o DJEN hoje",
+    corpo: (n === 1 ? "1 tentativa" : n + " tentativas") + (i.primeira ? " desde as " + horaBr(i.primeira) : "") + ", sem sucesso. " +
+      vpn + "Confira as publicações de hoje direto no DJEN; o robô busca o período quando o DJEN voltar."
   };
 }
 
@@ -1289,7 +1378,7 @@ export {
   msgPublicacao as publicacao,
   msgPublicacaoBotoes as publicacaoBotoes,
   msgResumoDiario as resumoDiario,
-  msgFalhaDjen as falhaDjen,
+  msgFalhaDjenDia as falhaDjenDia,
   msgLacunaDjen as lacunaDjen,
   msgBoasVindas as boasVindas,
   msgAjuda as ajuda,
